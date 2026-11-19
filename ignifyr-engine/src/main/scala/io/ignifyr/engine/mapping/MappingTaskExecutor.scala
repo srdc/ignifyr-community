@@ -54,144 +54,127 @@ object MappingTaskExecutor {
       fhirMappingService: FhirMappingService,
       executionId: Option[String] = None
   ): Dataset[FhirMappingResult] = {
-    fhirMappingService.sources match {
-      case Seq(_) => executeMappingOnSingleSource(spark, df, fhirMappingService, executionId)
-      // Executing on multiple sources
-      case oth => executeMappingOnMultipleSources(spark, df, fhirMappingService, oth, executionId)
+    import spark.implicits._
+    val sources = fhirMappingService.sources
+    df.flatMap(row => executeMappingOnInput(toMappingInput(row, sources), fhirMappingService, executionId))
+  }
+
+  /**
+   * Convert a row of the source DataFrame of a mapping into the input the mapping expressions see.
+   *
+   * For a single-source mapping, the row is a row of that source. For a multi-source mapping, it is a row of the joined
+   * DataFrame (see FhirMappingJobManager.handleJoin): the main source's row is in the struct column `__<main alias>`,
+   * and the rows joined from each other source are in the array column `__<alias>`.
+   *
+   * @param row     Row of the source DataFrame of the mapping
+   * @param sources Aliases of the mapping's sources, the main source first
+   * @return
+   */
+  def toMappingInput(row: Row, sources: Seq[String]): MappingInput = {
+    sources match {
+      case Seq(_) =>
+        MappingInput(
+          mainSource = convertRowToJObject(row) // convert the row to JSON object
+            .removeField(
+              _._1 == SourceHandler.INPUT_VALIDITY_ERROR
+            ) // Remove the extra field appended during validation
+            .asInstanceOf[JObject],
+          validationErrors = Option(row.getAs[String](SourceHandler.INPUT_VALIDITY_ERROR)).toSeq
+        )
+      // Multiple sources joined into one row
+      case _ =>
+        val otherSourceRows =
+          sources.tail
+            .map(s =>
+              s -> Option(row.getList[Row](row.schema.fieldIndex(s"__$s")))
+                .map(_.asScala.toList)
+                .getOrElse(List.empty)
+            )
+
+        val mainSource = row.getStruct(row.schema.fieldIndex(s"__${sources.head}"))
+
+        // Check if there is any validation error
+        val validationErrors =
+          Option(mainSource.getAs[String](SourceHandler.INPUT_VALIDITY_ERROR)).toSeq ++
+            otherSourceRows.flatMap(rows =>
+              rows._2.flatMap(r => Option(r.getAs[String](SourceHandler.INPUT_VALIDITY_ERROR)))
+            )
+
+        val jo =
+          convertRowToJObject(mainSource) // convert the row to JSON object
+            .removeField(f =>
+              f._1.startsWith("__")
+            ) // Remove the extra field appended during validation and other source objects
+            .asInstanceOf[JObject]
+        // Parse data coming from other sources as context parameters
+        val otherObjectMap: Map[String, JValue] =
+          otherSourceRows.flatMap { case (alias, rows) =>
+            rows
+              .map(r => convertRowToJObject(r).removeField(f => f._1.startsWith("__"))) match {
+              case Nil => None
+              case Seq(o) => Some(alias -> o)
+              case oth => Some(alias -> JArray(oth))
+            }
+          }.toMap
+
+        MappingInput(jo, otherObjectMap, validationErrors)
     }
   }
 
   /**
+   * Execute the mapping on one input: map it with the mapping service, or report its validation errors if it has any.
    *
-   * @param spark              Spark session
-   * @param df                 DataFrame to be mapped
+   * This is what a mapping job runs on each row of its source DataFrame, without Spark, so a caller holding inputs
+   * built with [[toMappingInput]] gets exactly the results a mapping job would produce for them. It blocks the calling
+   * thread until the input is mapped, for at most the configured mapping timeout.
+   *
+   * @param input              Input to be mapped
    * @param fhirMappingService Mapping service for a specific FhirMapping together with contextual data and mapping scripts
    * @param executionId        Id of FhirMappingJobExecution object
-   * @return
+   * @return The mapping results for the input: one per mapped resource, or a single one carrying the error
    */
-  private def executeMappingOnSingleSource(
-      spark: SparkSession,
-      df: DataFrame,
+  def executeMappingOnInput(
+      input: MappingInput,
       fhirMappingService: FhirMappingService,
       executionId: Option[String] = None
-  ): Dataset[FhirMappingResult] = {
-    import spark.implicits._
-    val result =
-      df
-        .flatMap(row => {
-          val jo =
-            convertRowToJObject(row) // convert the row to JSON object
-              .removeField(
-                _._1 == SourceHandler.INPUT_VALIDITY_ERROR
-              ) // Remove the extra field appended during validation
-              .asInstanceOf[JObject]
-
-          Option(row.getAs[String](SourceHandler.INPUT_VALIDITY_ERROR)) match {
-            // If input is valid
-            case None => executeMappingOnInput(jo, Map.empty[String, JValue], fhirMappingService, executionId)
-            // If the input is not valid, return the error
-            case Some(validationError) =>
-              Seq(
-                FhirMappingResult(
-                  jobId = fhirMappingService.jobId,
-                  mappingTaskName = fhirMappingService.mappingTaskName,
-                  timestamp = Timestamp.from(Instant.now()),
-                  source = Serialization.write(jo),
-                  error = Some(
-                    FhirMappingError(
-                      code = FhirMappingErrorCodes.INVALID_INPUT,
-                      description = validationError
-                    )
-                  ),
-                  executionId = executionId,
-                  projectId = fhirMappingService.projectId
-                )
+  ): Seq[FhirMappingResult] = {
+    input.validationErrors match {
+      // If input is valid
+      case Nil => executeMappingOnValidInput(input.mainSource, input.otherSources, fhirMappingService, executionId)
+      // If the input is not valid, return the error
+      case validationErrors =>
+        Seq(
+          FhirMappingResult(
+            jobId = fhirMappingService.jobId,
+            mappingTaskName = fhirMappingService.mappingTaskName,
+            timestamp = Timestamp.from(Instant.now()),
+            source = fhirMappingService.sources match {
+              case Seq(_) => Serialization.write(input.mainSource)
+              case _ => Serialization.write(JObject("mainSource" -> input.mainSource) ~ input.otherSources)
+            },
+            error = Some(
+              FhirMappingError(
+                code = FhirMappingErrorCodes.INVALID_INPUT,
+                description = validationErrors.mkString("\n")
               )
-          }
-        })
-    result
-  }
-
-  private def executeMappingOnMultipleSources(
-      spark: SparkSession,
-      df: DataFrame,
-      fhirMappingService: FhirMappingService,
-      sources: Seq[String],
-      executionId: Option[String] = None
-  ): Dataset[FhirMappingResult] = {
-    import spark.implicits._
-    val result =
-      df
-        .flatMap(row => {
-          val otherSourceRows =
-            sources.tail
-              .map(s =>
-                s -> Option(row.getList[Row](row.schema.fieldIndex(s"__$s")))
-                  .map(_.asScala.toList)
-                  .getOrElse(List.empty)
-              )
-
-          val mainSource = row.getStruct(row.schema.fieldIndex(s"__${sources.head}"))
-
-          // Check if there is any validation error
-          val validationErrors =
-            Option(mainSource.getAs[String](SourceHandler.INPUT_VALIDITY_ERROR)).toSeq ++
-              otherSourceRows.flatMap(rows =>
-                rows._2.flatMap(r => Option(r.getAs[String](SourceHandler.INPUT_VALIDITY_ERROR)))
-              )
-
-          val jo =
-            convertRowToJObject(mainSource) // convert the row to JSON object
-              .removeField(f =>
-                f._1.startsWith("__")
-              ) // Remove the extra field appended during validation and other source objects
-              .asInstanceOf[JObject]
-          // Parse data coming from other sources as context parameters
-          val otherObjectMap: Map[String, JValue] =
-            otherSourceRows.flatMap { case (alias, rows) =>
-              rows
-                .map(r => convertRowToJObject(r).removeField(f => f._1.startsWith("__"))) match {
-                case Nil => None
-                case Seq(o) => Some(alias -> o)
-                case oth => Some(alias -> JArray(oth))
-              }
-            }.toMap
-
-          validationErrors match {
-            // If input is valid
-            case Nil => executeMappingOnInput(jo, otherObjectMap, fhirMappingService, executionId)
-            // If the input is not valid, return the error
-            case _ =>
-              Seq(
-                FhirMappingResult(
-                  jobId = fhirMappingService.jobId,
-                  mappingTaskName = fhirMappingService.mappingTaskName,
-                  timestamp = Timestamp.from(Instant.now()),
-                  source = Serialization.write(JObject("mainSource" -> jo) ~ otherObjectMap),
-                  error = Some(
-                    FhirMappingError(
-                      code = FhirMappingErrorCodes.INVALID_INPUT,
-                      description = validationErrors.mkString("\n")
-                    )
-                  ),
-                  executionId = executionId,
-                  projectId = fhirMappingService.projectId
-                )
-              )
-          }
-        })
-    result
+            ),
+            executionId = executionId,
+            projectId = fhirMappingService.projectId
+          )
+        )
+    }
   }
 
   /**
-   * Execute the mapping on an JSON converted input
+   * Execute the mapping on a valid JSON converted input
    *
    * @param jo                 Input object
+   * @param otherInputs        Objects of the other sources, by source alias
    * @param fhirMappingService Mapping service
    * @param executionId        Id of FhirMappingJobExecution object
    * @return
    */
-  private def executeMappingOnInput(
+  private def executeMappingOnValidInput(
       jo: JObject,
       otherInputs: Map[String, JValue],
       fhirMappingService: FhirMappingService,

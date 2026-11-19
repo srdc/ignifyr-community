@@ -604,11 +604,54 @@ class FhirMappingJobManager(
       executionId: Option[String] = None,
       projectId: Option[String] = None
   ): Future[Dataset[FhirMappingResult]] = {
+    createMappingService(
+      jobId,
+      mappingTaskName,
+      fhirMapping,
+      mainSourceSettings,
+      terminologyServiceSettings,
+      identityServiceSettings,
+      executionId,
+      projectId
+    ).map(fhirMappingService => MappingTaskExecutor.executeMapping(spark, df, fhirMappingService, executionId))
+  }
+
+  /**
+   * Create the mapping service that maps the inputs of a mapping task: load the mapping's contexts and combine them
+   * with the main source's configuration context, the mapping expressions and variables, and the configured function
+   * libraries and terminology/identity services.
+   *
+   * It is what [[executeTask]] maps the source DataFrame with. A caller mapping inputs without Spark (see
+   * [[MappingTaskExecutor.executeMappingOnInput]]) uses it to get the very same mapping service.
+   *
+   * @param jobId                      Job identifier
+   * @param mappingTaskName            Name of the mappingTask
+   * @param fhirMapping                Ignifyr Mapping definition
+   * @param mainSourceSettings         Main source data settings of the mapping job
+   * @param terminologyServiceSettings Terminology service settings
+   * @param identityServiceSettings    Identity service settings
+   * @param executionId                Id of FhirMappingJobExecution object. The lookups the mapping performs are
+   *                                   recorded only when it is given, i.e. not for previews or test runs.
+   * @param projectId                  Project identifier associated with the mapping job
+   * @param mappingContextLoader       Loader of the mapping's contexts; this job manager's own by default
+   * @return
+   */
+  def createMappingService(
+      jobId: String,
+      mappingTaskName: String,
+      fhirMapping: FhirMapping,
+      mainSourceSettings: MappingJobSourceSettings,
+      terminologyServiceSettings: Option[TerminologyServiceSettings] = None,
+      identityServiceSettings: Option[IdentityServiceSettings] = None,
+      executionId: Option[String] = None,
+      projectId: Option[String] = None,
+      mappingContextLoader: IMappingContextLoader = contextLoader
+  ): Future[FhirMappingService] = {
     // Load the contextual data for the mapping
     Future
       .sequence(
         fhirMapping.context.toSeq
-          .map(cdef => contextLoader.retrieveContext(cdef._2).map(context => cdef._1 -> context))
+          .map(cdef => mappingContextLoader.retrieveContext(cdef._2).map(context => cdef._1 -> context))
       )
       .map(loadedContextMap => {
         // Get configuration context
@@ -620,7 +663,7 @@ class FhirMappingJobManager(
           )
           .getOrElse(LookupRecorder.NoOp)
         // Construct the mapping service
-        val fhirMappingService = new FhirMappingService(
+        new FhirMappingService(
           jobId,
           mappingTaskName,
           fhirMapping.source.map(_.alias),
@@ -633,7 +676,6 @@ class FhirMappingJobManager(
           projectId,
           lookupRecorder
         )
-        MappingTaskExecutor.executeMapping(spark, df, fhirMappingService, executionId)
       })
   }
 

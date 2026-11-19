@@ -172,7 +172,7 @@ re-deriving the commands, and keep it as the single source of truth if you chang
     the spec reads them from config rather than hardcoding the fixture roots. This is the usual
     first-failure for a new module.
   - The **engine's own** suites do not use the harness (the engine must never depend on the testkit —
-    that would cycle); all thirteen are self-contained `AnyFlatSpec`s. Keep new engine suites that way:
+    that would cycle); all are self-contained `AnyFlatSpec`s. Keep new engine suites that way:
     one reaching for a fixture folder or a connector belongs in the module that supplies the I/O.
   - Resolve a shared fixture folder with `IgnifyrTestSpec.testResourceFolderPath`, never
     `Paths.get(getClass.getResource(...).toURI)` — the reactor serves testkit fixtures from the jar.
