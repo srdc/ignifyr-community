@@ -38,7 +38,7 @@ class FhirSinkExtension extends IgnifyrExtension {
       override val settingsClass: Class[_ <: TerminologyServiceSettings] = classOf[FhirRepositorySinkSettings]
       override def create(settings: TerminologyServiceSettings): IFhirTerminologyService = {
         implicit val ec: ExecutionContext = io.ignifyr.engine.Execution.actorSystem.dispatcher
-        new TerminologyServiceClient(settings.asInstanceOf[FhirRepositorySinkSettings].createOnFhirClient)
+        new TerminologyServiceClient(FhirClientCache.get(settings.asInstanceOf[FhirRepositorySinkSettings]))
       }
     }
   )
@@ -48,7 +48,7 @@ class FhirSinkExtension extends IgnifyrExtension {
       override val settingsClass: Class[_ <: IdentityServiceSettings] = classOf[FhirRepositorySinkSettings]
       override def create(settings: IdentityServiceSettings): IFhirIdentityService = {
         implicit val ec: ExecutionContext = io.ignifyr.engine.Execution.actorSystem.dispatcher
-        new IdentityServiceClient(settings.asInstanceOf[FhirRepositorySinkSettings].createOnFhirClient)
+        new IdentityServiceClient(FhirClientCache.get(settings.asInstanceOf[FhirRepositorySinkSettings]))
       }
     }
   )

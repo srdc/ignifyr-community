@@ -101,6 +101,8 @@
         <!--Dependency versions-->
         <scala-logging.version>3.9.5</scala-logging.version>
         <onfhir.version>4.0.1</onfhir.version>
+        <!-- Local experiment; restore/release-align after the shared-transport API is published. -->
+        <onfhir-client.version>4.0.1-http-client-fix-SNAPSHOT</onfhir-client.version>
         <spark-on-fhir.version>2.0.0</spark-on-fhir.version>
         <onfhir-definitions-microservices.version>2.0.0</onfhir-definitions-microservices.version>
         <json4s.version>3.7.0-M11</json4s.version>
@@ -327,7 +329,7 @@
             <dependency>
                 <groupId>io.onfhir</groupId>
                 <artifactId>onfhir-client_${scala.binary.version}</artifactId>
-                <version>${onfhir.version}</version>
+                <version>${onfhir-client.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.onfhir</groupId>
