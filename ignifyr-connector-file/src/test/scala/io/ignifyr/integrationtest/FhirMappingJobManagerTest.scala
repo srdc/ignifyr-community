@@ -457,14 +457,21 @@ class FhirMappingJobManagerTest
       Map(FhirPathUtilFunctionsFactory.defaultPrefix -> FhirPathUtilFunctionsFactory),
       sparkSession
     )
+    val execution = FhirMappingJobExecution(
+      mappingTasks = Seq(patientMappingTask, otherObservationMappingTask),
+      job = fhirMappingJob
+    )
     fhirMappingJobManager.executeMappingJob(
-      mappingJobExecution = FhirMappingJobExecution(
-        mappingTasks = Seq(patientMappingTask, otherObservationMappingTask),
-        job = fhirMappingJob
-      ),
+      mappingJobExecution = execution,
       sourceSettings = fhirMappingJob.sourceSettings,
       sinkSettings = fhirMappingJob.sinkSettings
-    ) flatMap { response =>
+    ) flatMap { _ =>
+      val target = fhirMappingJob.sinkSettings.asInstanceOf[FhirRepositorySinkSettings]
+      withClue("Mapping job bittikten sonra hedefin client kaydı cache'te kaldı: ") {
+        io.ignifyr.sink.fhir.FhirClientCache.contains(execution.id, target) shouldBe false
+      }
+
+
       onFhirClient.read("Patient", FhirMappingUtility.getHashedId("Patient", "p8")).executeAndReturnResource() flatMap {
         p1Resource =>
           FHIRUtil.extractIdFromResource(p1Resource) shouldBe FhirMappingUtility.getHashedId("Patient", "p8")
@@ -485,6 +492,60 @@ class FhirMappingJobManagerTest
       }
     }
   }
+
+  it should "clear each completed execution cache and reuse the HTTP transport across jobs" in {
+    import scala.jdk.CollectionConverters._
+
+    val manager = new FhirMappingJobManager(
+      mappingRepository,
+      contextLoader,
+      schemaRepository,
+      Map(FhirPathUtilFunctionsFactory.defaultPrefix -> FhirPathUtilFunctionsFactory),
+      sparkSession
+    )
+    val target = fhirMappingJob.sinkSettings.asInstanceOf[FhirRepositorySinkSettings]
+
+    val firstExecution = FhirMappingJobExecution(
+      mappingTasks = Seq(patientMappingTask),
+      job = fhirMappingJob
+    )
+    val secondExecution = FhirMappingJobExecution(
+      mappingTasks = Seq(patientMappingTask),
+      job = fhirMappingJob
+    )
+
+    def selectorNames: Set[String] =
+      Thread.getAllStackTraces.keySet().asScala.iterator
+        .map(_.getName)
+        .filter(_.matches("HttpClient-\\d+-SelectorManager"))
+        .toSet
+
+    def run(execution: FhirMappingJobExecution): scala.concurrent.Future[Unit] =
+      manager.executeMappingJob(
+        mappingJobExecution = execution,
+        sourceSettings = fhirMappingJob.sourceSettings,
+        sinkSettings = target
+      )
+
+    (firstExecution.id == secondExecution.id) shouldBe false
+
+    run(firstExecution).flatMap { _ =>
+      withClue("İlk execution'ın client kaydı cache'te kaldı: ") {
+        io.ignifyr.sink.fhir.FhirClientCache.contains(firstExecution.id, target) shouldBe false
+      }
+      val selectorsAfterFirst = selectorNames
+
+      run(secondExecution).map { _ =>
+        withClue("İkinci execution'ın client kaydı cache'te kaldı: ") {
+          io.ignifyr.sink.fhir.FhirClientCache.contains(secondExecution.id, target) shouldBe false
+        }
+        withClue("İkinci execution yeni bir HTTP selector başlattı: ") {
+          (selectorNames -- selectorsAfterFirst) shouldBe empty
+        }
+      }
+    }
+  }
+
 
   it should "continue execute the mapping job when encounter without an error" in {
     val patientMappingTaskWithError: FhirMappingTask = FhirMappingTask(
@@ -508,6 +569,7 @@ class FhirMappingJobManagerTest
       ),
       sourceSettings = fhirMappingJob.sourceSettings,
       sinkSettings = fhirMappingJob.sinkSettings
+
     )
     try {
       Await.result(future, Duration.apply("5000 ms"))
@@ -515,6 +577,33 @@ class FhirMappingJobManagerTest
     } catch {
       case t: Throwable => t shouldNot be(a[FhirMappingException])
     }
+  }
+
+  it should "clear the execution client cache when FHIR target validation fails" in {
+    val manager = new FhirMappingJobManager(
+      mappingRepository,
+      contextLoader,
+      schemaRepository,
+      Map.empty,
+      sparkSession
+    )
+    val execution = FhirMappingJobExecution(
+      mappingTasks = Seq(patientMappingTask),
+      job = fhirMappingJob
+    )
+    val target = FhirRepositorySinkSettings(
+      fhirRepoUrl = onFhirClient.getBaseUrl().stripSuffix("/") + "/missing-fhir-endpoint"
+    )
+
+    intercept[io.ignifyr.engine.model.exception.InvalidFhirRepositoryUrlException] {
+      manager.executeMappingJob(
+        mappingJobExecution = execution,
+        sourceSettings = fhirMappingJob.sourceSettings,
+        sinkSettings = target
+      )
+    }
+
+    io.ignifyr.sink.fhir.FhirClientCache.contains(execution.id, target) shouldBe false
   }
 
   it should "save and read FhirMappingJob objects to/from a file" in {

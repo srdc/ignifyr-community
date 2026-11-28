@@ -44,4 +44,44 @@ class FhirClientCacheSpec extends AnyFlatSpec with Matchers {
     (cache.get(settings) eq first) shouldBe true
     (cache.get(secondSettings) eq second) shouldBe false
   }
+
+  it should "keep a shared client until its last execution finishes" in {
+    val cache = new FhirClientCache(64)
+
+    cache.retain(settings, "execution-A")
+    val firstClient = cache.get(settings)
+    cache.retain(settings, "execution-B")
+
+    cache.release(settings, "execution-A")
+    cache.contains(settings) shouldBe true
+    (cache.get(settings) eq firstClient) shouldBe true
+
+    cache.release(settings, "execution-B")
+    cache.contains(settings) shouldBe false
+  }
+
+  it should "clear only the completed execution's client cache" in {
+    val executionA = java.util.UUID.randomUUID().toString
+    val executionB = java.util.UUID.randomUUID().toString
+    val secondTarget = settings.copy(fhirRepoUrl = settings.fhirRepoUrl + "/other")
+
+    try {
+      val clientA = FhirClientCache.get(executionA, settings)
+      FhirClientCache.get(executionA, secondTarget)
+      val clientB = FhirClientCache.get(executionB, settings)
+
+      (FhirClientCache.get(executionA, settings) eq clientA) shouldBe true
+      (clientA eq clientB) shouldBe false
+      FhirClientCache.contains(executionA, secondTarget) shouldBe true
+
+      FhirClientCache.clearExecution(executionA)
+
+      FhirClientCache.contains(executionA, settings) shouldBe false
+      FhirClientCache.contains(executionA, secondTarget) shouldBe false
+      (FhirClientCache.get(executionB, settings) eq clientB) shouldBe true
+    } finally {
+      FhirClientCache.clearExecution(executionA)
+      FhirClientCache.clearExecution(executionB)
+    }
+  }
 }

@@ -95,7 +95,8 @@ class FhirMappingJobManager(
       identityServiceSettings: Option[IdentityServiceSettings] = None,
       timeRange: Option[(LocalDateTime, LocalDateTime)] = None
   ): Future[Unit] = {
-    val sinkWriter = SinkWriterFactory.apply(sinkSettings)
+    val sinkWriter = SinkWriterFactory.apply(sinkSettings).forExecution(mappingJobExecution.id)
+    val completion = try {
     // The sink is not touched at all when the execution skips writing
     if (!mappingJobExecution.isWriteSkipped) sinkWriter.validate()
     SinkHandler.requireResourceValidator(mappingJobExecution)
@@ -164,6 +165,13 @@ class FhirMappingJobManager(
           )
       }
     } map { _ => logger.debug(s"MappingJob execution finished for MappingJob: ${mappingJobExecution.jobId}.") }
+    } catch {
+      case scala.util.control.NonFatal(error) =>
+        sinkWriter.finishExecution()
+        throw error
+    }
+
+    completion.andThen { case _ => sinkWriter.finishExecution() }
   }
 
   /**

@@ -27,7 +27,25 @@ import scala.concurrent.{Await, ExecutionContext}
  *
  * @param sinkSettings Settings for the FHIR repository
  */
-class FhirRepositoryWriter(sinkSettings: FhirRepositorySinkSettings) extends BaseSinkWriter(sinkSettings) {
+class FhirRepositoryWriter private (
+                                     sinkSettings: FhirRepositorySinkSettings,
+                                     executionId: Option[String]
+                                   ) extends BaseSinkWriter(sinkSettings) {
+
+  def this(sinkSettings: FhirRepositorySinkSettings) =
+    this(sinkSettings, None)
+
+  override def forExecution(id: String): FhirRepositoryWriter =
+    new FhirRepositoryWriter(sinkSettings, Some(id))
+
+  override def finishExecution(): Unit =
+    executionId.foreach(FhirClientCache.clearExecution)
+
+  private def clientForWrite(): OnFhirNetworkClient =
+    executionId match {
+      case Some(id) => FhirClientCache.get(id, sinkSettings)
+      case None     => FhirClientCache.get(sinkSettings)
+    }
 
   private val logger: Logger = Logger(this.getClass)
 
@@ -46,11 +64,12 @@ class FhirRepositoryWriter(sinkSettings: FhirRepositorySinkSettings) extends Bas
       .foreachPartition { partition: Iterator[FhirMappingResult] =>
         import Execution.actorSystem
         implicit val ec: ExecutionContext = actorSystem.dispatcher
-        val onFhirClient = FhirClientCache.get(sinkSettings)
+        val onFhirClient = clientForWrite()
         partition
           .grouped(IgnifyrConfig.engineConfig.fhirWriterBatchGroupSize)
           .foreach(rowGroup => {
             // Construct a FHIR batch operation from each entry
+
             val batchRequest = prepareBatchRequest(rowGroup, onFhirClient)
             logger.debug("Batch Update request will be sent to the FHIR repository for {} resources.", rowGroup.size)
 
@@ -73,7 +92,7 @@ class FhirRepositoryWriter(sinkSettings: FhirRepositorySinkSettings) extends Bas
   override def validate(): Unit = {
     import Execution.actorSystem
     implicit val ec: ExecutionContext = actorSystem.dispatcher
-    val onFhirClient = FhirClientCache.get(sinkSettings)
+    val onFhirClient = clientForWrite()
     try {
       Await.result(
         onFhirClient
