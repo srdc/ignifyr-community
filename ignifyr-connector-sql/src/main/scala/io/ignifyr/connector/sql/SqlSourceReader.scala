@@ -4,10 +4,14 @@ import com.typesafe.scalalogging.Logger
 import io.ignifyr.engine.data.read.BaseDataSourceReader
 import io.ignifyr.engine.model.exception.FhirMappingException
 import io.ignifyr.engine.model.{SqlSource, SqlSourceSettings}
+import org.apache.spark.sql.execution.datasources.jdbc.JDBCOptions
+import org.apache.spark.sql.jdbc.JdbcDialects
 import org.apache.spark.sql.types.{StringType, StructType, TimestampType}
 import org.apache.spark.sql.{DataFrame, SparkSession}
 
+import java.sql.Types
 import java.time.LocalDateTime
+import scala.util.Using
 
 /**
  *
@@ -56,13 +60,14 @@ class SqlSourceReader(spark: SparkSession) extends BaseDataSourceReader[SqlSourc
       s"( $query ) queryGeneratedTable"
     })
 
-    val reader = spark.read
-      .format("jdbc")
-      .option("url", mappingJobSourceSettings.databaseUrl)
-      .option("dbtable", dbTable)
-      .option("user", mappingJobSourceSettings.username)
-      .option("password", mappingJobSourceSettings.password)
-      .options(mappingSourceBinding.options)
+    val jdbcParameters: Map[String, String] = Map(
+      "url" -> mappingJobSourceSettings.databaseUrl,
+      "dbtable" -> dbTable,
+      "user" -> mappingJobSourceSettings.username,
+      "password" -> mappingJobSourceSettings.password
+    ) ++ mappingSourceBinding.options
+
+    val reader = spark.read.format("jdbc").options(jdbcParameters)
 
     // Apply schema via customSchema if provided
     val readerWithSchema = schema match {
@@ -70,13 +75,18 @@ class SqlSourceReader(spark: SparkSession) extends BaseDataSourceReader[SqlSourc
         // Source dateTime fields are represented as strings by SchemaConverter. Reading a native
         // JDBC timestamp as STRING delegates formatting to the driver (DB2 appends ".0"). Keep
         // those fields as timestamps so the existing Row-to-JSON conversion retains its format.
-        // load().schema resolves JDBC metadata; it does not collect source records.
-        val jdbcSchema =
-          if (s.fields.exists(_.dataType == StringType)) reader.option("customSchema", "").load().schema
-          else StructType(Nil)
+        // The native types come from java.sql.Types: Spark maps TIME to TimestampType too, but a
+        // TIME column must stay text, or a FHIR time arrives as "1970-01-01 HH:mm:ss".
+        val jdbcColumnTypes =
+          if (s.fields.exists(_.dataType == StringType)) SqlSourceReader.readJdbcColumnTypes(jdbcParameters)
+          else Seq.empty
         reader.option(
           "customSchema",
-          SqlSourceReader.toCustomSchema(s, jdbcSchema, spark.conf.get("spark.sql.caseSensitive", "false").toBoolean)
+          SqlSourceReader.toCustomSchema(
+            s,
+            jdbcColumnTypes,
+            spark.conf.get("spark.sql.caseSensitive", "false").toBoolean
+          )
         )
       case None =>
         reader
@@ -118,21 +128,52 @@ object SqlSourceReader {
    *
    * @param schema the Spark {@link StructType} defining the expected column names
    *               and data types
-   * @param jdbcSchema native JDBC column types, before applying the source schema
+   * @param jdbcColumnTypes native column names and their {@link java.sql.Types} codes, before
+   *                        applying the source schema
    * @param caseSensitive whether column names are resolved case-sensitively
    * @return a string suitable for Spark JDBC reads, preserving native timestamps requested as text
    */
-  private[sql] def toCustomSchema(schema: StructType, jdbcSchema: StructType, caseSensitive: Boolean): String =
+  private[sql] def toCustomSchema(
+      schema: StructType,
+      jdbcColumnTypes: Seq[(String, Int)],
+      caseSensitive: Boolean
+  ): String =
     schema.fields
       .map { f =>
-        val nativeField = jdbcSchema.fields.find(native =>
-          if (caseSensitive) native.name == f.name else native.name.equalsIgnoreCase(f.name)
-        )
+        val nativeType = jdbcColumnTypes.collectFirst {
+          case (name, sqlType) if (if (caseSensitive) name == f.name else name.equalsIgnoreCase(f.name)) => sqlType
+        }
         val readType =
-          if (f.dataType == StringType && nativeField.exists(_.dataType == TimestampType)) TimestampType
+          if (f.dataType == StringType && nativeType.exists(NativeTimestampTypes.contains)) TimestampType
           else f.dataType
         s"${f.name} ${readType.sql}"
       }
       .mkString(", ")
+
+  /**
+   * JDBC types read as a timestamp even when the source schema asks for text. TIME and
+   * TIME_WITH_TIMEZONE are deliberately absent: they carry no date, so they stay text.
+   */
+  private val NativeTimestampTypes: Set[Int] = Set(Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE)
+
+  /**
+   * Reads the native column names and {@link java.sql.Types} codes of the source from JDBC
+   * metadata, without fetching rows. Uses Spark's own connection factory and schema query, so the
+   * `driver` option and connection properties apply exactly as they do for the actual read.
+   *
+   * @param jdbcParameters the options of the Spark JDBC read (url, dbtable, user, password, ...)
+   * @return the columns in result-set order
+   */
+  private[sql] def readJdbcColumnTypes(jdbcParameters: Map[String, String]): Seq[(String, Int)] = {
+    val options = new JDBCOptions(jdbcParameters - "customSchema")
+    val dialect = JdbcDialects.get(options.url)
+    Using.Manager { use =>
+      val connection = use(dialect.createConnectionFactory(options)(-1))
+      val statement = use(connection.prepareStatement(dialect.getSchemaQuery(options.tableOrQuery)))
+      statement.setQueryTimeout(options.queryTimeout)
+      val meta = use(statement.executeQuery()).getMetaData
+      (1 to meta.getColumnCount).map(i => meta.getColumnLabel(i) -> meta.getColumnType(i))
+    }.get
+  }
 
 }
