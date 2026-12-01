@@ -27,9 +27,20 @@ the two whose handlers are enterprise-only — and it names this module's Maven 
 `ExtensionHints`. A genuinely new content type is a pure module move only if it reuses an existing
 constant or the job passes a raw string.
 
+## Inline data (`InlineSource`)
+A second source type: data given **within the mapping job** (`InlineSource{contentType, content, options}` with
+`InlineSourceSettings{name, sourceUri}`), e.g. rows a user pastes to test a mapping with no file to read. Its job
+models live in `inline/` and reach `FhirMappingJobFormatter.formats` through `jobModelClasses` (not engine classes).
+`InlineDataSourceReader` resolves the same `FileSourceFormat` by content type and calls its `readInline`, so pasted
+CSV is read with the same options and schema typing as a CSV file. A format opts in with `readsInline` (csv/tsv here;
+json/ndjson in the enterprise `ignifyr-format-json`); parquet does not, and the reader refuses it. The CSV handler
+splits the content into records at line breaks outside quoted values and hands Spark a `Dataset[String]`, so a quoted
+value may span lines as in a file.
+
 ## Layout (`src/main/scala/io/ignifyr/connector/file/`)
 - top level — `FileConnectorExtension` (the `IgnifyrExtension` impl), `FileDataSourceReader` (source).
-- `format/` — the sub-SPI + plumbing: `FileSourceFormat` (+ `FileSourceReadContext`) trait;
+- `inline/` — `InlineSource`/`InlineSourceSettings` (job models) and `InlineDataSourceReader`.
+- `format/` — the sub-SPI + plumbing: `FileSourceFormat` (+ `FileSourceReadContext`, `InlineSourceReadContext`) trait;
   `FileFormatRegistry` (the connector-local ServiceLoader registry); `FileFormatHints` +
   `MissingFileFormatException` (install-hint UX).
 - `format/source/` — community source handlers: `CsvSourceFormat` (csv **and** tsv, plus zip via
@@ -52,6 +63,8 @@ constant or the job passes a raw string.
 ## Tests
 Tier-split (surefire disabled). **Short** (`wildcardSuites=io.ignifyr.connector.file`, no Docker):
 `FileDataSourceReaderTest`, `FileDataSourceReaderOptionsTest`, `CsvDeclaredStringColumnsTest`,
+`InlineDataSourceReaderTest` (inline data: registration, job JSON, schema typing, quoted multi-line values, required
+columns, refusal of binary/uninstalled formats),
 `BatchExecutionOnBatchingExecutorTest`, `FileConnectorExtensionSpec` (discovery,
 `extraCapabilities`, the missing-format install-hint UX, **and** the duplicate-content-type guard — the
 latter asserted on `FileFormatRegistry.indexUnique`, which is `private[file]` for exactly that reason,

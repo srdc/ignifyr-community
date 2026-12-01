@@ -1,5 +1,6 @@
 package io.ignifyr.connector.file.format
 
+import io.ignifyr.connector.file.inline.InlineSource
 import io.ignifyr.engine.model.{FileSystemSource, FileSystemSourceSettings}
 import org.apache.spark.sql.types.StructType
 import org.apache.spark.sql.{DataFrame, SparkSession}
@@ -25,6 +26,20 @@ trait FileSourceFormat {
 
   /** Reads the raw frame for the given context (no filename column, no `distinct` applied). */
   def read(ctx: FileSourceReadContext): DataFrame
+
+  /**
+   * Whether this format reads data given within the mapping job ([[InlineSource]]) as well, i.e. implements
+   * [[readInline]]. A binary format (e.g. parquet) does not.
+   */
+  def readsInline: Boolean = false
+
+  /**
+   * Reads data given within the mapping job as the content of a file of this format: with the same options and the
+   * same use of the schema as [[read]], so that the data reads as it would from a file. Only called when
+   * [[readsInline]].
+   */
+  def readInline(ctx: InlineSourceReadContext): DataFrame =
+    throw new UnsupportedOperationException(s"${getClass.getName} does not read data given inline.")
 }
 
 /**
@@ -45,3 +60,12 @@ case class FileSourceReadContext(
     mappingJobSourceSettings: FileSystemSourceSettings,
     schema: Option[StructType]
 )
+
+/**
+ * Everything a [[FileSourceFormat]] needs to read data given within the mapping job.
+ *
+ * @param spark  the Spark session
+ * @param source the source binding with the data (content type, content, options, preprocessSql, ...)
+ * @param schema optional schema supplied by the mapping definition
+ */
+case class InlineSourceReadContext(spark: SparkSession, source: InlineSource, schema: Option[StructType])
