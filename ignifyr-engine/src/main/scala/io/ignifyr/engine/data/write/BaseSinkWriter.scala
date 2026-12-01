@@ -18,9 +18,6 @@ abstract class BaseSinkWriter(sinkSettings: SinkSettings) extends Serializable {
    *
    * @param df
    */
-  def forExecution(executionId: String): BaseSinkWriter = this
-  def finishExecution(): Unit = ()
-
   def write(
       sparkSession: SparkSession,
       df: Dataset[FhirMappingResult],
