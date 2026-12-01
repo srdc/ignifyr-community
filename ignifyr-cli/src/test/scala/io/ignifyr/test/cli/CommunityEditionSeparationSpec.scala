@@ -1,6 +1,7 @@
 package io.ignifyr.test.cli
 
 import io.ignifyr.connector.file.format.FileFormatRegistry
+import io.ignifyr.connector.file.inline.{InlineSource, InlineSourceSettings}
 import io.ignifyr.engine.model._
 import io.ignifyr.engine.spi.ExtensionRegistry
 import io.ignifyr.engine.util.FhirMappingJobFormatter
@@ -46,11 +47,17 @@ class CommunityEditionSeparationSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "register only the community source connectors" in {
-    ExtensionRegistry.sourceConnectors.keySet shouldBe Set[Class[_]](classOf[SqlSource], classOf[FileSystemSource])
+    ExtensionRegistry.sourceConnectors.keySet shouldBe
+      Set[Class[_]](classOf[SqlSource], classOf[FileSystemSource], classOf[InlineSource])
   }
 
-  it should "know no job-model class beyond the engine's own" in {
-    ExtensionRegistry.jobModelClasses shouldBe empty
+  // connector-file's inline source is the one community model kept in its module rather than in the engine
+  it should "know no job-model class beyond the engine's own and connector-file's inline source" in {
+    ExtensionRegistry.jobModelClasses shouldBe
+      Map[String, Class[_]](
+        "InlineSource" -> classOf[InlineSource],
+        "InlineSourceSettings" -> classOf[InlineSourceSettings]
+      )
   }
 
   // The model of an enterprise source lives in its module: a job using one does not parse here, and says why
