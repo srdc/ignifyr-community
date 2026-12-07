@@ -46,7 +46,8 @@ class FhirRepositoryWriter(sinkSettings: FhirRepositorySinkSettings) extends Bas
       .foreachPartition { partition: Iterator[FhirMappingResult] =>
         import Execution.actorSystem
         implicit val ec: ExecutionContext = actorSystem.dispatcher
-        val onFhirClient = sinkSettings.createOnFhirClient // A FhirClient for each partition
+        // One JVM-wide client per repository: a client per partition leaked an HttpClient each (FhirClientCache)
+        val onFhirClient = FhirClientCache.get(sinkSettings)
         partition
           .grouped(IgnifyrConfig.engineConfig.fhirWriterBatchGroupSize)
           .foreach(rowGroup => {
@@ -73,7 +74,7 @@ class FhirRepositoryWriter(sinkSettings: FhirRepositorySinkSettings) extends Bas
   override def validate(): Unit = {
     import Execution.actorSystem
     implicit val ec: ExecutionContext = actorSystem.dispatcher
-    val onFhirClient = sinkSettings.createOnFhirClient
+    val onFhirClient = FhirClientCache.get(sinkSettings)
     try {
       Await.result(
         onFhirClient

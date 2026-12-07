@@ -2,6 +2,7 @@ package io.ignifyr.connector.file
 
 import com.typesafe.config.Config
 import io.ignifyr.connector.file.format.FileFormatRegistry
+import io.ignifyr.connector.file.inline.{InlineDataSourceReader, InlineSource, InlineSourceSettings}
 import io.ignifyr.engine.data.read.BaseDataSourceReader
 import io.ignifyr.engine.model.{
   FileSystemSource,
@@ -13,8 +14,10 @@ import io.ignifyr.engine.spi.{IgnifyrExtension, SourceConnector, SourceDiscovere
 import org.apache.spark.sql.SparkSession
 
 /**
- * [[IgnifyrExtension]] for the community file connector: contributes the file-system source reader, and a
- * [[FileSourceDiscoverer]] listing the files of a data folder with their columns.
+ * [[IgnifyrExtension]] for the community file connector: contributes the file-system source reader, the reader of
+ * the data given within a mapping job ([[InlineSource]], read with the same file formats; its job models are
+ * contributed through [[jobModelClasses]]), and a [[FileSourceDiscoverer]] listing the files of a data folder with
+ * their columns.
  * The set of file *formats* it reads (csv/tsv/parquet/...) is a separate, connector-local sub-SPI
  * discovered via the [[io.ignifyr.connector.file.format.FileFormatRegistry]], so enterprise format
  * modules can add JSON-source support without touching the engine. The file-system *sink* lives in
@@ -35,12 +38,20 @@ class FileConnectorExtension extends IgnifyrExtension {
     ()
   }
 
+  override def jobModelClasses: Seq[Class[_]] = Seq(classOf[InlineSource], classOf[InlineSourceSettings])
+
   override def sourceConnectors: Seq[SourceConnector] = Seq(
     new SourceConnector {
       override val id: String = "file"
       override val bindingClass: Class[_ <: MappingSourceBinding] = classOf[FileSystemSource]
       override val settingsClass: Class[_ <: MappingJobSourceSettings] = classOf[FileSystemSourceSettings]
       override def createReader(spark: SparkSession): BaseDataSourceReader[_, _] = new FileDataSourceReader(spark)
+    },
+    new SourceConnector {
+      override val id: String = "inline"
+      override val bindingClass: Class[_ <: MappingSourceBinding] = classOf[InlineSource]
+      override val settingsClass: Class[_ <: MappingJobSourceSettings] = classOf[InlineSourceSettings]
+      override def createReader(spark: SparkSession): BaseDataSourceReader[_, _] = new InlineDataSourceReader(spark)
     }
   )
 
@@ -53,6 +64,7 @@ class FileConnectorExtension extends IgnifyrExtension {
    * plugin listing.
    */
   override def extraCapabilities: Seq[String] = Seq(
-    s"file source formats: ${FileFormatRegistry.sourceFormats.keys.toSeq.sorted.mkString(", ")}"
+    s"file source formats: ${FileFormatRegistry.sourceFormats.keys.toSeq.sorted.mkString(", ")}",
+    s"inline source formats: ${FileFormatRegistry.sourceFormats.filter(_._2.readsInline).keys.toSeq.sorted.mkString(", ")}"
   )
 }
