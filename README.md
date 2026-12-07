@@ -162,6 +162,7 @@ brackets):
 |---|---|---|---|
 | File System | CSV, TSV, Parquet — plus zip archives, and `hdfs://` paths | `ignifyr-connector-file` | Community |
 | File System | JSON, NDJSON | `ignifyr-format-json` | Enterprise |
+| Inline (data within the job: `InlineSource`) | CSV, TSV; JSON, NDJSON with `ignifyr-format-json` — read as a file of the same type | `ignifyr-connector-file` | Community |
 | RDBMS | PostgreSQL driver bundled; other JDBC drivers go on the deployment classpath | `ignifyr-connector-sql` | Community |
 | Apache Kafka | streaming or batch | `ignifyr-connector-kafka` | Enterprise |
 | FHIR Server | Repofyr, HAPI FHIR Server, Firely Server, etc. | `ignifyr-connector-fhir-server` | Enterprise |

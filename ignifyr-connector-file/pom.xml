@@ -17,7 +17,8 @@
       Community file-system source connector: the FileDataSourceReader, contributed to the engine
       through the IgnifyrExtension SPI (discovered via META-INF/services). It also owns a
       connector-local source-format sub-SPI (FileSourceFormat, discovered through its own
-      ServiceLoader) and ships the community formats: csv/tsv/parquet. The JSON/NDJSON *source*
+      ServiceLoader) and ships the community formats: csv/tsv/parquet. It also reads the data given
+      within a mapping job (InlineSource) with those same formats. The JSON/NDJSON *source*
       format is the enterprise ignifyr-format-json; the reader stays format-agnostic. The
       file-system *sink* lives in ignifyr-sink-file. Apache-2.0-clean.
     -->

@@ -62,6 +62,11 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
   delegating streaming/scheduling seams), `schema/` (load/convert schemas), `context/MappingContextLoader`,
   `fhirPath/FhirPathMappingFunctions`, `service/LocalTerminologyService`. Cron scheduling itself lives
   in the enterprise `ignifyr-runtime-scheduling` module (`SchedulerProvider`).
+  A job maps each source row in two public steps, usable without Spark: `MappingTaskExecutor.toMappingInput`
+  (row → `MappingInput`: main source, joined sources by alias, validation errors) and
+  `MappingTaskExecutor.executeMappingOnInput`, with the mapping service from
+  `FhirMappingJobManager.createMappingService`. The enterprise server's live mapping preview maps a cached sample
+  that way, so `executeMapping` must stay exactly those two steps per row; `MappingTaskExecutorTest` pins it.
 - `execution/` — `MappingJobLauncher`, `RunningJobRegistry` (tracks running Spark jobs), `processing/`
   (`ErroneousRecordWriter`, `FileStreamInputArchiver`), `log/ExecutionLogger`.
   ⚠️ `FileStreamInputArchiver` runs inside a **single shared `TimerTask`** for the whole process, so any
@@ -112,11 +117,12 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
    engine.
 
 ## Tests
-- Unit: `mvn test -pl ignifyr-engine` → suites in `io.ignifyr.test` (`wildcardSuites`). **All thirteen are
+- Unit: `mvn test -pl ignifyr-engine` → suites in `io.ignifyr.test` (`wildcardSuites`). **All are
   self-contained** `AnyFlatSpec`s: `ExtensionRegistrySpec`, `ListPluginsTest`, `CommandLineInterfaceTest`,
-  `SinkHandlerTest`, `EnvironmentVariableResolverTest`, `FileStreamInputArchiverTest`,
-  `RunningJobRegistryTest`, `SchemaConverterTest`, `FhirMappingJobExecutionTest`, `FhirMappingTaskTest`,
-  `FhirMappingJobFormatterTest`, `FhirMappingUtilityTest`, `SparkUtilTest`. They do **not** use
+  `SinkHandlerTest`, `EnvironmentVariableResolverTest`, `ErroneousRecordWriterTest`, `FileStreamInputArchiverTest`,
+  `MappingJobLauncherSkipWriteTest`, `RunningJobRegistryTest`, `SchemaConverterTest`, `MappingTaskExecutorTest`,
+  `FhirMappingJobExecutionTest`, `FhirMappingTaskTest`, `FhirMappingJobFormatterTest`, `FhirMappingUtilityTest`,
+  `SparkUtilTest`. They do **not** use
   `IgnifyrTestSpec`: that harness lives in `ignifyr-testkit`, and the engine must never depend on the
   testkit (reactor cycle). No Docker. Keep it that way — a new engine suite that reaches for a fixture
   folder or a connector is a sign it belongs in the module that supplies the I/O.

@@ -87,7 +87,7 @@ Artifact naming: everything is `ignifyr-*_2.13` **except** `ignifyr-common` (and
 | [`ignifyr-engine`](ignifyr-engine/CLAUDE.md) | Core mapping/transformation engine, CLI/batch entrypoint, and the extension SPI |
 | [`ignifyr-common`](ignifyr-common/CLAUDE.md) | Spark-free helper layer: version reader, `onfhir-definition-commons` schema→StructureDefinition conversion, exception flattening, the `cst:` FHIRPath library. No model classes |
 | `ignifyr-connector-sql` | SQL/JDBC source connector (ships the PostgreSQL driver) + the JDBC-metadata schema inferrer |
-| [`ignifyr-connector-file`](ignifyr-connector-file/CLAUDE.md) | File-system source; owns a pluggable source-format sub-SPI (`FileSourceFormat`, its own `FileFormatRegistry`/ServiceLoader) shipping csv/tsv/parquet |
+| [`ignifyr-connector-file`](ignifyr-connector-file/CLAUDE.md) | File-system source; owns a pluggable source-format sub-SPI (`FileSourceFormat`, its own `FileFormatRegistry`/ServiceLoader) shipping csv/tsv/parquet; also the `InlineSource` (data given within the job, read with the same formats) |
 | [`ignifyr-sink-fhir`](ignifyr-sink-fhir/CLAUDE.md) | FHIR-repository sink writer (the flagship output) + the FHIR-server-backed terminology/identity service providers |
 | [`ignifyr-sink-file`](ignifyr-sink-file/CLAUDE.md) | File-system sink; owns the pluggable sink-format sub-SPI (`FileSinkFormat`, its own `FileSinkFormatRegistry`/ServiceLoader) shipping ndjson/csv/parquet |
 | [`ignifyr-cli`](ignifyr-cli/CLAUDE.md) | Community standalone fat-jar assembly (Main-Class `io.ignifyr.engine.Boot`); no source of its own |
@@ -172,7 +172,7 @@ re-deriving the commands, and keep it as the single source of truth if you chang
     the spec reads them from config rather than hardcoding the fixture roots. This is the usual
     first-failure for a new module.
   - The **engine's own** suites do not use the harness (the engine must never depend on the testkit —
-    that would cycle); all thirteen are self-contained `AnyFlatSpec`s. Keep new engine suites that way:
+    that would cycle); all are self-contained `AnyFlatSpec`s. Keep new engine suites that way:
     one reaching for a fixture folder or a connector belongs in the module that supplies the I/O.
   - Resolve a shared fixture folder with `IgnifyrTestSpec.testResourceFolderPath`, never
     `Paths.get(getClass.getResource(...).toURI)` — the reactor serves testkit fixtures from the jar.
