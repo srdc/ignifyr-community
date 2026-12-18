@@ -32,7 +32,7 @@ document the paths:
 | text content (ST, ED, …) | `xmlText` (the logical model's name) | `title.xmlText` |
 | `xsi:type` | `xsiType` (local type name: `CD`, `IVL_TS`, `PQ`) | `value.where(xsiType = 'PQ')` |
 | `sdtc:` element (namespace `urn:hl7-org:sdtc`, by URI not prefix) | `sdtc` + name, as HL7 names them | `sdtcRaceCode` |
-| section narrative (`text`, mixed content) | its elements kept as above; every element inside it gets `xmlText` = its whole text, whitespace normalised | `text.table.tbody.tr.td.xmlText` |
+| section narrative (`text`, mixed content) | its elements kept as above; every element inside it gets `xmlText` = its whole text, whitespace normalised (inline elements such as `content` and `sub` run on with the text around them, other elements and `br` are separated by a space) | `text.table.tbody.tr.td.xmlText` |
 
 Arrays everywhere keep the Spark schema stable across documents (a repeated element would otherwise be an array in one
 document and a struct in another) and change nothing for FHIRPath, which treats one item and a collection alike.
@@ -82,10 +82,12 @@ Streaming (`asStream`), XSD or Schematron validation, generic non-CDA XML, CDA R
 attachments, turning the narrative into a FHIR `xhtml` div, OID → FHIR system URI mapping (a mapping concern),
 nested-schema support in `SchemaConverter`, source discovery (`describe`), the HL7 v2 reader and any US Core mapping.
 
-## Risks to settle in A2
+## Settled in A2
 
-- Spark resolves column names case-insensitively by default, and CDA has both an `ID` attribute and an `id` element;
-  if one element carries both, the read may fail. Fallback: rename the attribute (e.g. `_ID`).
-- Every row carries the union of all documents' fields as nulls: fine for demo volumes, to be measured on Synthea
-  output. Schema inference reads the documents twice unless the JSON is cached.
-- Identifiers starting with `_` must parse in onfhir-path's FHIRPath grammar; to be tested.
+- An element carrying both an `ID` attribute and an `id` element reads fine: Spark keeps both fields, and FHIRPath
+  tells them apart (`CdaSourceFormatTest`).
+- onfhir-path's FHIRPath accepts identifiers starting with `_` (`_text`, `_fhirDateTime`, `_file`).
+- The JDK's StAX reader closes the stream it reads on `close`, so each zip entry is read through a stream that
+  ignores it.
+- Still open: every row carries the union of all documents' fields as nulls, and schema inference converts each
+  document twice. Fine for the HL7 examples; not yet measured on a large Synthea batch.

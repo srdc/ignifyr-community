@@ -97,6 +97,7 @@ else plugs into). Where a module exists mainly for structural regularity, the ta
 |---|---|---|---|
 | `ignifyr-connector-sql` | Community | Reads RDBMS tables/queries through Spark JDBC, and infers schemas from JDBC metadata for the server's schema-import flow. | Dependency isolation: JDBC drivers live here, not in the engine, so the driver set is a per-deployment choice. It ships PostgreSQL only — the enforcer bans the DB2 JCC driver from community modules, so proprietary drivers are added on the deployment classpath instead of bundled. |
 | `ignifyr-connector-file` | Community | Reads the file system (local or `hdfs://`), handling path resolution, zip archives, streaming directories, and the `distinct` option. Owns the `FileSourceFormat` sub-SPI, shipping csv/tsv/parquet. | Seam anchoring. It carries no third-party dependency of its own — it exists so the engine ships no concrete reader, and so *file formats* are pluggable: because this module owns the format registry, adding JSON reading is a one-folder move with no change here or in the engine. |
+| `ignifyr-format-cda` | Community | Reads HL7 CDA R2 documents (C-CDA) through the `FileSourceFormat` sub-SPI, content type `cda`: one row per document, converted so that FHIRPath navigates it. | A format plug-in like the enterprise JSON one; its design and conversion rules are in [CLAUDE-CDA.md](CLAUDE-CDA.md). No third-party dependency (the JDK's XML parser). |
 
 #### Sinks — `ignifyr-sink-*` writes data **out**
 
@@ -171,8 +172,9 @@ brackets):
 | Data source | Formats / notes | Module | Edition |
 |---|---|---|---|
 | File System | CSV, TSV, Parquet — plus zip archives, and `hdfs://` paths | `ignifyr-connector-file` | Community |
+| File System | HL7 CDA R2 documents (C-CDA), content type `cda`: one document per row; a file, a folder or a zip archive | `ignifyr-format-cda` | Community |
 | File System | JSON, NDJSON | `ignifyr-format-json` | Enterprise |
-| Inline (data within the job: `InlineSource`) | CSV, TSV; JSON, NDJSON with `ignifyr-format-json` — read as a file of the same type | `ignifyr-connector-file` | Community |
+| Inline (data within the job: `InlineSource`) | CSV, TSV, one CDA document; JSON, NDJSON with `ignifyr-format-json` — read as a file of the same type | `ignifyr-connector-file` | Community |
 | RDBMS | PostgreSQL driver bundled; other JDBC drivers go on the deployment classpath | `ignifyr-connector-sql` | Community |
 | Apache Kafka | streaming or batch | `ignifyr-connector-kafka` | Enterprise |
 | FHIR Server | Repofyr, HAPI FHIR Server, Firely Server, etc. | `ignifyr-connector-fhir-server` | Enterprise |

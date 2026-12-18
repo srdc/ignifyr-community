@@ -15,7 +15,7 @@ module — with Main-Class `io.ignifyr.engine.Boot`.
 2. **Its dependency list *is* the Community edition.** Moving a feature between editions reduces to
    moving the module folder between this repository and the private enterprise one, plus one line
    between this pom and the enterprise `ignifyr-server/pom.xml`. Today it declares:
-   `ignifyr-engine`, `ignifyr-connector-sql`, `ignifyr-connector-file`, `ignifyr-sink-fhir`,
+   `ignifyr-engine`, `ignifyr-connector-sql`, `ignifyr-connector-file`, `ignifyr-format-cda`, `ignifyr-sink-fhir`,
    `ignifyr-sink-file` (`ignifyr-common` arrives transitively via the engine).
 3. **It is where the edition boundary is *proved*.** It opts into the root `ban-enterprise-deps`
    maven-enforcer execution with `searchTransitive=true`, so simply building this module asserts that
@@ -35,7 +35,7 @@ edition boundary, and this module is the **only** place it can live: the classpa
 distribution, so what `ExtensionRegistry` and the two format sub-registries report in this suite is
 exactly what the shipped fat jar discovers. It asserts the exact sets — extensions
 (`core, connector-sql, connector-file, sink-fhir, sink-file`), sinks, source/sink formats
-(`csv/tsv/parquet` and `ndjson/csv/parquet`) — plus the negatives: no streaming or scheduling capability,
+(`csv/tsv/parquet/cda` and `ndjson/csv/parquet`) — plus the negatives: no streaming or scheduling capability,
 no Kafka/FHIR-server source, no `extract-redcap-schemas` command. It is an **allowlist**, so a new
 enterprise plugin leaking onto the community classpath fails it even if nobody thought to ban that
 plugin by name.

@@ -18,7 +18,8 @@ ServiceLoader (`FileFormatRegistry`) to discover source formats keyed by content
 never resolves a format handler** — only this connector dispatches on source `contentType`. So
 adding a format is a pure module move: the enterprise `ignifyr-format-json` (JSON/NDJSON source)
 plugs in via its own `META-INF/services` file with zero changes here. The reader stays
-format-agnostic. (The sink-format twin — `FileSinkFormat`/`FileSinkFormatRegistry` — lives in
+format-agnostic. The community `ignifyr-format-cda` (HL7 CDA, content type `cda`) plugs in the same way.
+(The sink-format twin — `FileSinkFormat`/`FileSinkFormatRegistry` — lives in
 `ignifyr-sink-file`.)
 
 Two qualifications, so you don't over-trust the seam: the engine *does* name file formats — its

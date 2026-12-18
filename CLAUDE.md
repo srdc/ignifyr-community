@@ -88,6 +88,7 @@ Artifact naming: everything is `ignifyr-*_2.13` **except** `ignifyr-common` (and
 | [`ignifyr-common`](ignifyr-common/CLAUDE.md) | Spark-free helper layer: version reader, `onfhir-definition-commons` schema→StructureDefinition conversion, exception flattening, the `cst:` FHIRPath library. No model classes |
 | `ignifyr-connector-sql` | SQL/JDBC source connector (ships the PostgreSQL driver) + the JDBC-metadata schema inferrer |
 | [`ignifyr-connector-file`](ignifyr-connector-file/CLAUDE.md) | File-system source; owns a pluggable source-format sub-SPI (`FileSourceFormat`, its own `FileFormatRegistry`/ServiceLoader) shipping csv/tsv/parquet; also the `InlineSource` (data given within the job, read with the same formats) |
+| `ignifyr-format-cda` | HL7 CDA R2 (C-CDA) source format, content type `cda`, plugged into `connector-file`'s sub-SPI: one row per document, its XML converted to JSON FHIRPath navigates. Design and conversion rules: [CLAUDE-CDA.md](CLAUDE-CDA.md) |
 | [`ignifyr-sink-fhir`](ignifyr-sink-fhir/CLAUDE.md) | FHIR-repository sink writer (the flagship output) + the FHIR-server-backed terminology/identity service providers |
 | [`ignifyr-sink-file`](ignifyr-sink-file/CLAUDE.md) | File-system sink; owns the pluggable sink-format sub-SPI (`FileSinkFormat`, its own `FileSinkFormatRegistry`/ServiceLoader) shipping ndjson/csv/parquet |
 | [`ignifyr-cli`](ignifyr-cli/CLAUDE.md) | Community standalone fat-jar assembly (Main-Class `io.ignifyr.engine.Boot`); no source of its own |
@@ -108,7 +109,8 @@ for changes here:
 
 Modules linked above have their own `CLAUDE.md`; `connector-sql` is deliberately without one — its
 rationale is in its pom's header comment. One caveat worth stating: its inferrer returns `None` for a
-`preprocessSql` source so the engine falls back to Spark-read inference.
+`preprocessSql` source so the engine falls back to Spark-read inference. `format-cda` has none either: its
+design and conversion rules are in [CLAUDE-CDA.md](CLAUDE-CDA.md).
 
 ## Build / test / run
 
