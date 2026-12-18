@@ -1,6 +1,10 @@
 # CDA XML source — design note
 
-Status: proposal (18.12.2026), for review before the build (plan tasks A2, A3). Scope: read C-CDA R2.1 documents
+Status: built (18.12.2026, plan tasks A2 and A3); written as the proposal reviewed before the build, with what the
+build settled at the end. For mapping authors: the README section "HL7 CDA documents (C-CDA)". Tests:
+`CdaDocumentConverterTest` (the conversion rules), `CdaSourceFormatTest` (file, folder, zip, inline, a mapping),
+`CdaSpecificsTest` (null flavors, templates, narrative references, times and intervals, translations, negation) and
+`CdaTimeTest`, on HL7's example CCDs 1 and 2. Scope: read C-CDA R2.1 documents
 (CDA R2 XML) in the Community edition so that FHIRPath mappings can address their content. C-CDA 3.0 is still CDA R2
 XML with newer template versions, so nothing here is specific to 2.1.
 
@@ -41,7 +45,8 @@ element of the same name on one element is reported as an error, never merged.
 
 The reader adds a few derived properties, all starting with `_` so they cannot clash with CDA names:
 - `_text` on a `reference` whose `value` is `#id`: the normalised text of the narrative element with that `ID`
-  (looked up across the whole document, as CDA IDs are document-unique).
+  (looked up across the whole document, as CDA IDs are document-unique). None when no element has that `ID` (HL7's
+  own CCD 1 example has such dangling references) or the element holds no text.
 - `_fhirDateTime` on a TS-typed element (by `xsiType` `TS`/`IVL_TS`/`IVXB_TS`, or by being `effectiveTime`, `time`,
   `birthTime` or the `low`/`high`/`center` of one): its `value` as a FHIR date/dateTime at the precision given
   (`2012` → `2012`, `20120806` → `2012-08-06`, `201208061030-0500` → `2012-08-06T10:30:00-05:00`). The raw `value`
