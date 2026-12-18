@@ -1,5 +1,5 @@
 # Stage 0
-FROM maven:3.6-openjdk-11 AS builder
+FROM maven:3.9-eclipse-temurin-21 AS builder
 
 ENV IGNIFYR_HOME /usr/local/ignifyr
 RUN mkdir -p "$IGNIFYR_HOME"
@@ -11,7 +11,7 @@ COPY . ./
 RUN mvn package -Pxtest
 
 # Stage 1
-FROM openjdk:11-jre-slim
+FROM eclipse-temurin:21-jre
 
 ENV IGNIFYR_HOME /usr/local/ignifyr
 RUN mkdir -p "$IGNIFYR_HOME"

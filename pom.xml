@@ -122,6 +122,11 @@
              and cannot load on a runtime older than 4.10. -->
         <antlr4.version>4.13.1</antlr4.version>
         <jakarta.ws.rs.version>3.1.0</jakarta.ws.rs.version>
+        <!-- The package opens Spark needs on Java 17+ (Spark 4.3.0's JavaModuleOptions), for the
+             Add-Opens manifest entry of a fat jar: `java -jar` then works with no flags, as the Docker
+             images run it. A manifest can only open packages, so the -D options Spark's launcher adds
+             are not here. -->
+        <spark.manifest.add-opens>java.base/java.lang java.base/java.lang.invoke java.base/java.lang.reflect java.base/java.io java.base/java.net java.base/java.nio java.base/java.util java.base/java.util.concurrent java.base/java.util.concurrent.atomic java.base/jdk.internal.ref java.base/sun.nio.ch java.base/sun.nio.cs java.base/sun.security.action java.base/sun.util.calendar java.security.jgss/sun.security.krb5</spark.manifest.add-opens>
         <!-- Delta publishes one build per Spark line; 4.5.0 is the first for Spark 4.3. -->
         <delta.version>4.5.0</delta.version>
         <logback-more-appenders.version>1.8.8</logback-more-appenders.version>
