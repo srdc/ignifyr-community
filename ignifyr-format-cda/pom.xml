@@ -20,7 +20,7 @@
       (InlineSource), are mapping input. Each document is one row: its XML is converted to JSON
       following the property names of HL7's CDA logical models, with a few derived properties
       (`_text`, `_fhirDateTime`, `_file`), so FHIRPath can navigate it. The design and the conversion
-      rules are in CLAUDE-CDA.md at the repository root. No third-party dependency: XML is parsed with
+      rules are in docs/cda-design.md. No third-party dependency: XML is parsed with
       the JDK's StAX parser, with DTDs and external entities disabled. Apache-2.0-clean.
     -->
 

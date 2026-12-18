@@ -24,7 +24,7 @@ import scala.collection.mutable
  * Derived properties start with `_`, which no CDA name does: `_text` on a `reference` to `#id` (the text of the
  * narrative element with that `ID`; none when there is no such element or it holds no text), `_fhirDateTime` on a TS-typed element with a `value` (see [[CdaTime]]) and `_file`
  * on the document. Elements of any other namespace are dropped, with a warning. The rules are written down in
- * `CLAUDE-CDA.md`.
+ * `docs/cda-design.md`.
  *
  * The parser is the JDK's own StAX implementation, with DTDs and external entities disabled.
  */
