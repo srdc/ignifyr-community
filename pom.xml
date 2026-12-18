@@ -127,8 +127,15 @@
         <logback-more-appenders.version>1.8.8</logback-more-appenders.version>
         <fluent-logger.version>0.3.4</fluent-logger.version>
         <scalatest.version>3.2.17</scalatest.version>
-        <logback.version>1.2.11</logback.version>
-        <logstash-logback-encoder.version>7.2</logstash-logback-encoder.version>
+        <!--
+          Logging: SLF4J 2 with Logback as its only provider. onfhir-libs 5.0.0 brings slf4j-api 2.x, which
+          does not see Logback 1.2, and Spark 4.3 brings its own provider, log4j-slf4j2-impl (excluded
+          below). 2.0.20 is the slf4j-api onfhir-libs 5.0.0 uses. logstash-logback-encoder stays on 8.x:
+          9.0 moved to Jackson 3.
+        -->
+        <slf4j.version>2.0.20</slf4j.version>
+        <logback.version>1.5.38</logback.version>
+        <logstash-logback-encoder.version>8.1</logstash-logback-encoder.version>
         <typesafe.config.version>1.4.3</typesafe.config.version>
         <mockito.version>1.17.30</mockito.version>
         <postgres.version>42.7.15</postgres.version>
@@ -463,6 +470,12 @@
                         <groupId>org.apache.logging.log4j</groupId>
                         <artifactId>log4j-slf4j-impl</artifactId>
                     </exclusion>
+                    <!-- Spark 4's SLF4J 2 provider. Logback is Ignifyr's; with two providers SLF4J picks
+                         whichever comes first on the classpath. -->
+                    <exclusion>
+                        <groupId>org.apache.logging.log4j</groupId>
+                        <artifactId>log4j-slf4j2-impl</artifactId>
+                    </exclusion>
                     <!--
                         Exclude the "org.apache.commons:commons-lang3:jar:3.12.0" dependency to avoid conflicts with the version
                         "org.apache.commons:commons-lang3:jar:3.14.0" provided by "onfhir".
@@ -477,6 +490,14 @@
                 <groupId>org.apache.spark</groupId>
                 <artifactId>spark-sql_${scala.binary.version}</artifactId>
                 <version>${spark.version}</version>
+                <exclusions>
+                    <!-- Spark 4's SLF4J 2 provider also reaches the build through spark-sql
+                         (spark-common-utils); see the same exclusion on spark-core. -->
+                    <exclusion>
+                        <groupId>org.apache.logging.log4j</groupId>
+                        <artifactId>log4j-slf4j2-impl</artifactId>
+                    </exclusion>
+                </exclusions>
             </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
@@ -507,6 +528,15 @@
                 <artifactId>logstash-logback-encoder</artifactId>
                 <version>${logstash-logback-encoder.version}</version>
             </dependency>
+            <!-- slf4j-api and its bridges at one version. scala-logging and Akka bring slf4j-api 1.7, which
+                 cannot see an SLF4J 2 provider such as Logback 1.5, so logging would silently go nowhere. -->
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-bom</artifactId>
+                <version>${slf4j.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
 
             <!--
                 The `log4j-over-slf4j` library serves as a bridge to route logging calls from Log4j's API to SLF4J.
@@ -524,7 +554,7 @@
             <dependency>
                 <groupId>org.slf4j</groupId>
                 <artifactId>log4j-over-slf4j</artifactId>
-                <version>1.7.32</version>
+                <version>${slf4j.version}</version>
             </dependency>
 
             <!-- Application Configuration -->
