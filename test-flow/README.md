@@ -30,7 +30,9 @@ does not.
 
 ## Prerequisites
 
-- **Java 11 + Maven** — required for any testing.
+- **Java 21 + Maven** — required for any testing. On Windows also set
+  `JDK_JAVA_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\tmp` (an existing short path), or the suites that
+  open a socket fail with `Unable to establish loopback connection`.
 - **Docker running** — required for the **long** tier (it starts throwaway containers).
 - **Windows only:** Hadoop 3.3.x `winutils.exe` + `hadoop.dll`, with `HADOOP_HOME` set (Spark needs the native lib for file access). Not needed on Linux/macOS.
 - Run all commands from the repository root.
@@ -107,7 +109,7 @@ start MongoDB + a FHIR server), then the packaged edition-separation checks
   declares no `scalatest-maven-plugin` at all — those suites compile, look like coverage, and run nowhere.
 - **New module with tests?** Declare the plugin and pin `<wildcardSuites>` to the module's own package.
   Every test-bearing module in the reactor does; the short tier is 176 tests across 8 modules.
-- Build and test on **JDK 11**
+- Build and test on **JDK 21**
 - Integration failures are usually environment, not code: Docker not running, a container still
   pulling, or (Windows) `winutils`/`HADOOP_HOME` not set.
 - Generated files (`target/`) are throwaway — `mvn clean` returns the tree to source-only.

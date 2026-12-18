@@ -35,7 +35,7 @@ makes the jar unreproducible from the tag, which is the one property a tag is su
 
 ## 1. Pre-flight
 
-Build and test on **JDK 11** — that is what CI uses. Check `mvn --version` first.
+Build and test on **JDK 21** — that is what CI uses. Check `mvn --version` first.
 
 ```bash
 mvn scalafmt:format && mvn -B -DskipTests install

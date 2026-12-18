@@ -6,7 +6,7 @@ Ignifyr (formerly **toFHIR**) is a FHIR-first ETL engine: it reads legacy health
 CLI/batch tool. The REST server, streaming, scheduling and the advanced connectors are the private
 Enterprise Edition (see [Modules](#modules)).
 
-**Stack:** Scala 2.13.16 · JDK 11 · Apache Spark 3.5.4 · Typesafe Config (HOCON) · Maven
+**Stack:** Scala 2.13.18 · JDK 21 · Apache Spark 4.3.0 · Typesafe Config (HOCON) · Maven
 (multi-module). License Apache-2.0. Maintained by SRDC, commercially supported by Pontegra.
 
 > Deep usage & configuration docs: [README.md](README.md). Cutting a release:
@@ -191,10 +191,15 @@ re-deriving the commands, and keep it as the single source of truth if you chang
   executions disagree. So put a new Testcontainers suite in `io.ignifyr.integrationtest` — anywhere else
   and CI rejects it rather than quietly slowing everyone's `mvn test`.
 - Integration tests need Docker; treat live-network failures as environment issues, not regressions.
-- The root pom's scalatest `argLine` adds the Spark `--add-opens` module flags (with
-  `-XX:+IgnoreUnrecognizedVMOptions`, so it stays valid on the JDK 11 target). That is what keeps
-  Spark-backed suites from aborting on JDK 17+ with `cannot access class sun.nio.ch.DirectBuffer` —
-  don't drop it. **Build and test on JDK 11** regardless; that is what CI uses.
+- The root pom's scalatest `argLine` adds the Spark `--add-opens` module flags (Spark 4.3.0's own
+  `JavaModuleOptions` list). That is what keeps Spark-backed suites from aborting with `cannot access
+  class sun.nio.ch.DirectBuffer` — don't drop it. The fat jars carry the same opens as an `Add-Opens`
+  manifest entry (`spark.manifest.add-opens` in the root pom), so `java -jar` needs no flags.
+  **Build and test on JDK 21**; that is what CI uses.
+- **Windows, JDK 21:** suites that open an HTTP client or a Spark context fail with `Unable to establish
+  loopback connection` when the JDK cannot create its unix-domain socket in the default temp folder.
+  Set `JDK_JAVA_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\tmp` (an existing short path) for the Maven run.
+  It is an environment issue, not a regression.
 
 ## Commit & PR conventions (SRDC semantic commits)
 
@@ -243,9 +248,15 @@ Format: `<emoji> <type>(<scope>): <subject>. <issue-ref>`
 
 - Primary development is on **Windows / PowerShell**; all Maven commands above are cross-platform.
 - **Docker Desktop** must be running for `mvn -B verify` / integration tests.
-- Upstream dependencies are all releases: onfhir-libs 4.0.1 (the `io.onfhir` libraries, also the base of
+- Upstream dependencies are all releases: onfhir-libs 5.0.0 (the `io.onfhir` libraries, also the base of
   Repofyr, formerly onFHIR) from **Maven Central**;
-  onfhir-definition-microservices 2.0.0 and spark-on-fhir 2.0.0 (`io.onfhir.spark`, a reactor since
+  onfhir-definition-microservices 3.0.0 and spark-on-fhir 3.0.0 (`io.onfhir.spark`, a reactor since
   2.0.0 — Ignifyr consumes `spark-on-fhir-connector-api`) from **SRDC Nexus releases**, the one
   `<repository>` in [pom.xml](pom.xml). No snapshot repository is declared; Ignifyr's own
   `${revision}` is the only `-SNAPSHOT` in the build.
+- **The Spark 4.3 line is one block in the root pom.** Spark 4.3.0 fixes Scala 2.13.18, json4s 4.0.7,
+  Jackson 2.21.x (below 2.22: Spark's jackson-module-scala refuses newer) and antlr4-runtime 4.13.1;
+  onfhir-libs 5.0.0, spark-on-fhir 3.0.0, onfhir-definition-microservices 3.0.0 and Delta 4.5.0 are
+  built on it. Move them together, never one alone, and never to json4s 4.1+ (`io.github.json4s`).
+  Logging is SLF4J 2 with Logback as the only provider: Spark's `log4j-slf4j2-impl` is excluded from
+  `spark-core` and `spark-sql`.

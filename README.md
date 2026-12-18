@@ -149,9 +149,19 @@ tiers and the checks that keep the edition boundary honest — is in
 ## Requirements
 To run Ignifyr, you need:
 
-* Java 11.0.2
-* Scala 2.13
+* Java 21 or newer
+* Scala 2.13 (built with 2.13.18)
+* Apache Spark 4.3 when you run on your own Spark cluster rather than the embedded local Spark
 * An HL7 FHIR repository if you would like to persist the created resources (e.g., [Repofyr](https://repofyr.io))
+
+> [!IMPORTANT]
+> **Upgrading from 2.x to 3.0.** Ignifyr 3.0 moves from Apache Spark 3.5 and Java 11 to Spark 4.3 and
+> Java 21. The fat jars carry the Java module opens Spark needs, so `java -jar` works as before, but on a
+> Java older than 21 they do not start. Spark 4 turns on ANSI SQL mode by default: in a source's
+> `preprocessSql` (and any other Spark SQL you write), an invalid cast, an unparseable date or a division
+> by zero now fails the job instead of returning `null`. Use `try_cast`, `try_to_date`, `try_divide` and
+> the like where data may be dirty, or set `spark.sql.ansi.enabled = false` in the `spark { }` block to
+> get the Spark 3.5 behaviour back.
 
 ## Supported Data Sources
 
@@ -1569,8 +1579,8 @@ Settings ② and ③ are engine-wide. They apply to every job the engine or serv
 here, because the engine caches the mapped results before writing them, and the cache is built at the
 mapping's full parallelism. Only the finished results are then coalesced into files. For Parquet, CSV and
 `partitionByResourceType` output, an earlier parallel pass (schema inference, or the per-type count)
-builds the cache. For plain NDJSON output, Spark's Adaptive Query Execution (AQE, on by default in
-Spark 3.5) does it. `FileSinkMappingParallelismTest` in `ignifyr-sink-file` pins this behaviour.
+builds the cache. For plain NDJSON output, Spark's Adaptive Query Execution (AQE, on by default since
+Spark 3.2) does it. `FileSinkMappingParallelismTest` in `ignifyr-sink-file` pins this behaviour.
 
 > [!WARNING]
 > If you set `spark.sql.adaptive.enabled = false` in the `spark { }` block, an **NDJSON** file sink with
