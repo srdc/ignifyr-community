@@ -80,6 +80,7 @@
         <module>ignifyr-engine</module>
         <module>ignifyr-connector-sql</module>
         <module>ignifyr-connector-file</module>
+        <module>ignifyr-format-cda</module>
         <module>ignifyr-sink-fhir</module>
         <module>ignifyr-sink-file</module>
         <module>ignifyr-cli</module>
@@ -657,6 +658,11 @@
             <dependency>
                 <groupId>io.ignifyr</groupId>
                 <artifactId>ignifyr-connector-file_2.13</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.ignifyr</groupId>
+                <artifactId>ignifyr-format-cda_2.13</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>

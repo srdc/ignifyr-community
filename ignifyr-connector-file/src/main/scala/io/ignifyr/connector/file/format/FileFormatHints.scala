@@ -12,7 +12,8 @@ object FileFormatHints {
 
   private val sourceFormatModules: Map[String, String] = Map(
     "json" -> "com.pontegra.ignifyr:ignifyr-format-json",
-    "ndjson" -> "com.pontegra.ignifyr:ignifyr-format-json"
+    "ndjson" -> "com.pontegra.ignifyr:ignifyr-format-json",
+    "cda" -> "io.ignifyr:ignifyr-format-cda"
   )
 
   def describeSourceFormat(contentType: String): String =

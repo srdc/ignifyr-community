@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.ignifyr</groupId>
+        <artifactId>ignifyr_2.13</artifactId>
+        <version>${revision}</version>
+    </parent>
+
+    <artifactId>ignifyr-format-cda_2.13</artifactId>
+    <packaging>jar</packaging>
+
+    <!--
+      Community HL7 CDA file *source* format (content type `cda`): contributes a FileSourceFormat
+      handler to ignifyr-connector-file's format sub-SPI (discovered via META-INF/services), so CDA R2
+      documents (C-CDA) in a file, a folder or a zip archive, or given within a mapping job
+      (InlineSource), are mapping input. Each document is one row: its XML is converted to JSON
+      following the property names of HL7's CDA logical models, with a few derived properties
+      (`_text`, `_fhirDateTime`, `_file`), so FHIRPath can navigate it. The design and the conversion
+      rules are in CLAUDE-CDA.md at the repository root. No third-party dependency: XML is parsed with
+      the JDK's StAX parser, with DTDs and external entities disabled. Apache-2.0-clean.
+    -->
+
+    <build>
+        <sourceDirectory>src/main/scala</sourceDirectory>
+        <testSourceDirectory>src/test/scala</testSourceDirectory>
+        <plugins>
+            <plugin>
+                <groupId>net.alchim31.maven</groupId>
+                <artifactId>scala-maven-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.scalatest</groupId>
+                <artifactId>scalatest-maven-plugin</artifactId>
+                <configuration>
+                    <wildcardSuites>io.ignifyr.format.cda</wildcardSuites>
+                </configuration>
+            </plugin>
+            <!-- Community edition boundary gate: bans enterprise-only deps (see root pluginManagement). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>ban-enterprise-deps</id>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- The file connector: the FileSourceFormat sub-SPI this handler implements (brings the engine
+             transitively). -->
+        <dependency>
+            <groupId>io.ignifyr</groupId>
+            <artifactId>ignifyr-connector-file_2.13</artifactId>
+        </dependency>
+
+        <!-- Shared test harness, plus scalatest transitively. -->
+        <dependency>
+            <groupId>io.ignifyr</groupId>
+            <artifactId>ignifyr-testkit_2.13</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

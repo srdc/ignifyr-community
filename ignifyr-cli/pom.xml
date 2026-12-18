@@ -43,6 +43,11 @@
             <groupId>io.ignifyr</groupId>
             <artifactId>ignifyr-connector-file_2.13</artifactId>
         </dependency>
+        <!-- Community HL7 CDA source format (content type cda), plugged into the file connector -->
+        <dependency>
+            <groupId>io.ignifyr</groupId>
+            <artifactId>ignifyr-format-cda_2.13</artifactId>
+        </dependency>
         <!-- Community FHIR-repository sink (the flagship output) + its FHIR-server-backed
              terminology/identity service providers -->
         <dependency>
