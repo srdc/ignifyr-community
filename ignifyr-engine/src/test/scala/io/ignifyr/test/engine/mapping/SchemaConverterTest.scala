@@ -3,6 +3,8 @@ package io.ignifyr.test.engine.mapping
 import io.ignifyr.engine.mapping.schema.SchemaConverter
 import io.ignifyr.engine.util.MajorFhirVersion
 import org.apache.spark.sql.types._
+import org.json4s.JObject
+import org.json4s.jackson.JsonMethods
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -11,11 +13,11 @@ import org.scalatest.matchers.should.Matchers
  * export. It is a plain lookup table with no dependencies, so a silently changed entry produces a
  * wrong element type in an exported StructureDefinition rather than an error.
  *
- * The opposite direction (`convertSchema`) is deliberately not unit-tested here: resolving a
- * StructureDefinition's `differential` needs onFHIR's base FHIR config initialized (the server's
- * `SchemaFolderRepository.initBaseFhirConfig`), so it is covered where that context exists — the
- * server's long-tier `SchemaEndpointTest`. Its half of the mapping is referenced below only as the
- * constant it is, to keep the two directions' known asymmetries visible.
+ * The opposite direction (`convertSchema`) is pinned at the end for a self-contained logical schema,
+ * under both the R4 and the R5 parser. Schema handling around it that needs onFHIR's base FHIR config
+ * (the server's `SchemaFolderRepository.initBaseFhirConfig`) is covered where that context exists — the
+ * server's long-tier `SchemaEndpointTest`. The round-trip test below quotes the read direction's
+ * values to keep the two directions' known asymmetries visible.
  */
 class SchemaConverterTest extends AnyFlatSpec with Matchers {
 
@@ -115,5 +117,78 @@ class SchemaConverterTest extends AnyFlatSpec with Matchers {
     fhirTypeOf(TimestampType) shouldBe Some("dateTime") // instant     -> TimestampType -> dateTime
     fhirTypeOf(LongType) shouldBe Some("integer64") // unsignedInt -> LongType      -> integer64
     fhirTypeOf(StringType) shouldBe Some("string") // date/time/code/uri/id -> StringType -> string
+  }
+
+  /*
+   * convertSchema with the parser of each major FHIR version. Parsing the differential of a logical
+   * StructureDefinition is plain JSON work in onFHIR's StructureDefinitionParser (no base FHIR config),
+   * so it can be pinned here. R5Parser extends R4Parser and differs only in its type sets, which decide
+   * how a choice field such as fixed[x]/pattern[x] is resolved: the converted Spark schema must be the
+   * same under both.
+   */
+  private def schema(fhirVersion: String, extraElements: String = ""): JObject =
+    JsonMethods
+      .parse(s"""{
+        "resourceType": "StructureDefinition",
+        "url": "https://example.org/fhir/StructureDefinition/Ext-sample",
+        "name": "ext-sample",
+        "status": "draft",
+        "fhirVersion": "$fhirVersion",
+        "kind": "logical",
+        "abstract": false,
+        "type": "Ext-sample",
+        "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Element",
+        "derivation": "specialization",
+        "differential": { "element": [
+          { "id": "Ext-sample", "path": "Ext-sample", "min": 0, "max": "*", "type": [{ "code": "Element" }] },
+          { "id": "Ext-sample.pid", "path": "Ext-sample.pid", "min": 1, "max": "1", "type": [{ "code": "id" }] },
+          { "id": "Ext-sample.gender", "path": "Ext-sample.gender", "min": 0, "max": "1",
+            "type": [{ "code": "code" }], "fixedCode": "female" },
+          { "id": "Ext-sample.weight", "path": "Ext-sample.weight", "min": 0, "max": "1", "type": [{ "code": "decimal" }] },
+          { "id": "Ext-sample.age", "path": "Ext-sample.age", "min": 0, "max": "1", "type": [{ "code": "integer" }] },
+          { "id": "Ext-sample.deceased", "path": "Ext-sample.deceased", "min": 0, "max": "1", "type": [{ "code": "boolean" }] },
+          { "id": "Ext-sample.recorded", "path": "Ext-sample.recorded", "min": 1, "max": "1", "type": [{ "code": "instant" }] },
+          { "id": "Ext-sample.count", "path": "Ext-sample.count", "min": 0, "max": "1", "type": [{ "code": "unsignedInt" }] },
+          { "id": "Ext-sample.diagnosis", "path": "Ext-sample.diagnosis", "min": 0, "max": "*", "type": [{ "code": "string" }],
+            "patternString": "x" }
+          $extraElements
+        ] }
+      }""")
+      .asInstanceOf[JObject]
+
+  private val expectedSparkSchema = StructType(
+    Seq(
+      StructField("pid", StringType, nullable = false),
+      StructField("gender", StringType, nullable = true),
+      StructField("weight", DoubleType, nullable = true),
+      StructField("age", IntegerType, nullable = true),
+      StructField("deceased", BooleanType, nullable = true),
+      StructField("recorded", TimestampType, nullable = false),
+      StructField("count", LongType, nullable = true),
+      StructField("diagnosis", ArrayType(StringType), nullable = true)
+    )
+  )
+
+  "convertSchema" should "convert an R4 schema into a Spark schema" in {
+    new SchemaConverter(MajorFhirVersion.R4).convertSchema(schema("4.0.1")) shouldBe expectedSparkSchema
+  }
+
+  it should "convert the same schema identically with the R5 parser" in {
+    new SchemaConverter(MajorFhirVersion.R5).convertSchema(schema("5.0.0")) shouldBe expectedSparkSchema
+    new SchemaConverter(MajorFhirVersion.R5).convertSchema(schema("4.0.1")) shouldBe
+      new SchemaConverter(MajorFhirVersion.R4).convertSchema(schema("4.0.1"))
+  }
+
+  it should "convert an R5 schema whose element is fixed to an R5-only data type" in {
+    // fixedInteger64: integer64 is a primitive of R5 only, so only R5Parser resolves the fixed[x] choice
+    val r5Only =
+      """, { "id": "Ext-sample.total", "path": "Ext-sample.total", "min": 0, "max": "1",
+            "type": [{ "code": "integer64" }], "fixedInteger64": "9007199254740993" }"""
+    new SchemaConverter(MajorFhirVersion.R5).convertSchema(schema("5.0.0", r5Only)) shouldBe
+      expectedSparkSchema.add(StructField("total", StringType, nullable = true))
+  }
+
+  it should "reject a major FHIR version it has no parser for" in {
+    an[NotImplementedError] should be thrownBy new SchemaConverter("STU3").convertSchema(schema("3.0.2"))
   }
 }

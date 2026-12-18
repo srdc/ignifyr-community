@@ -144,6 +144,11 @@
             <groupId>io.onfhir</groupId>
             <artifactId>onfhir-r4_${scala.binary.version}</artifactId>
         </dependency>
+        <!-- R5Parser for SchemaConverter when the schemas are FHIR R5 (one class over R4Parser) -->
+        <dependency>
+            <groupId>io.onfhir</groupId>
+            <artifactId>onfhir-r5_${scala.binary.version}</artifactId>
+        </dependency>
         <!-- spark-on-fhir (FHIR-server-as-source) lives in ignifyr-connector-fhir-server -->
 
         <!-- Akka: Execution.scala (ActorSystem) and util/CsvUtil.scala (Source/ByteString) import these

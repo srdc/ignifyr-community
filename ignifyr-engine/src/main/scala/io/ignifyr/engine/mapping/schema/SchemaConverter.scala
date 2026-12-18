@@ -4,6 +4,7 @@ import io.onfhir.api.parsers.IFhirFoundationResourceParser
 import io.onfhir.api.validation.{ConstraintKeys, ElementRestrictions, ProfileRestrictions}
 import io.onfhir.api.{FHIR_DATA_TYPES, FHIR_ROOT_URL_FOR_DEFINITIONS, Resource}
 import io.onfhir.r4.parsers.R4Parser
+import io.onfhir.r5.parsers.R5Parser
 import io.onfhir.validation.{CardinalityMaxRestriction, CardinalityMinRestriction, TypeRestriction}
 import io.onfhir.definitions.common.model.{DataTypeWithProfiles, SimpleStructureDefinition}
 import io.ignifyr.engine.util.MajorFhirVersion
@@ -103,7 +104,7 @@ class SchemaConverter(majorFhirVersion: String) {
   private def getFoundationResourceParser(): IFhirFoundationResourceParser = {
     majorFhirVersion match {
       case MajorFhirVersion.R4 => new R4Parser()
-      case MajorFhirVersion.R5 => new R4Parser()
+      case MajorFhirVersion.R5 => new R5Parser()
       case _ => throw new NotImplementedError()
     }
   }
