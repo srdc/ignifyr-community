@@ -8,8 +8,10 @@
 # every pull request. Pushes only get the two fast jobs, since anything reaching a protected branch
 # has already been through a PR that ran the long tier.
 #
-# A push to main also deploys the community -SNAPSHOT modules to SRDC Nexus, which is where the
-# enterprise edition resolves them from between releases. Releases are deployed by hand (RELEASING.md).
+# A push to main or llm-integration also deploys that branch's community -SNAPSHOT modules to SRDC Nexus,
+# which is where the enterprise edition resolves them from between releases. The two branches carry
+# different ${revision}s (main the Spark 3.5 line, llm-integration the Spark 4.3 line), so their
+# snapshots do not overwrite each other. Releases are deployed by hand (RELEASING.md).
 
 name: Java CI with Maven
 
@@ -18,7 +20,7 @@ on:
   # silently disables CI for the integration/feature branches we actually open PRs against.
   pull_request:
   push:
-    branches: [ main ]
+    branches: [ main, llm-integration ]
   workflow_dispatch:
 
 concurrency:
@@ -39,10 +41,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 11
+      - name: Set up JDK 21
         uses: actions/setup-java@v3
         with:
-          java-version: '11'
+          java-version: '21'
           distribution: 'temurin'
           #cache: maven
       - name: Unit tests
@@ -58,10 +60,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 11
+      - name: Set up JDK 21
         uses: actions/setup-java@v3
         with:
-          java-version: '11'
+          java-version: '21'
           distribution: 'temurin'
           #cache: maven
       - name: Unit + integration tests
@@ -75,24 +77,24 @@ jobs:
       - name: Release readiness - jar contents and licensing
         run: bash test-flow/check-release-ready.sh
 
-  # The enterprise edition builds against whatever community snapshot is on SRDC Nexus, so main's
-  # snapshot is republished after every push that passed the short tier. Needs the NEXUS_USERNAME /
+  # The enterprise edition builds against whatever community snapshot is on SRDC Nexus, so the snapshot
+  # of main and of llm-integration is republished after every push that passed the short tier. Needs the NEXUS_USERNAME /
   # NEXUS_PASSWORD repository secrets; without them the job says so and succeeds, rather than turning
   # main red on a fork or before the secrets are configured.
   deploy-snapshot:
     name: Deploy snapshot to SRDC Nexus
     needs: [ tiers, short ]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/llm-integration')
     runs-on: ubuntu-latest
     env:
       NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
       NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
     steps:
       - uses: actions/checkout@v3
-      - name: Set up JDK 11
+      - name: Set up JDK 21
         uses: actions/setup-java@v3
         with:
-          java-version: '11'
+          java-version: '21'
           distribution: 'temurin'
       - name: Deploy
         run: |

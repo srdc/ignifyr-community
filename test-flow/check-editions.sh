@@ -115,24 +115,9 @@ if command -v java >/dev/null 2>&1; then
   WS="$(mktemp -d)"; mkdir -p "$WS/mappings" "$WS/schemas"
   cp "$REPO_ROOT/ignifyr-testkit/src/main/resources/test-mappings/some-folder-1/patient-mapping.json" "$WS/mappings/"
   cp "$REPO_ROOT/ignifyr-testkit/src/main/resources/test-schemas/some-folder-1/Ext-patient.StructureDefinition.json" "$WS/schemas/"
-  # The community CLI builds a SparkSession before it can report a missing capability; on JDK 17+ that
-  # needs Spark's module opens (harmless on JDK 11). Give them to the forked JVM.
-  JAVA_MAJOR="$(java -version 2>&1 | awk -F'"' '/version/{print $2; exit}' | awk -F'[._]' '{print ($1==1?$2:$1)}')"
-  SPARK_OPENS=()
-  if [ "${JAVA_MAJOR:-0}" -ge 17 ]; then
-    echo "  (JDK $JAVA_MAJOR detected — adding Spark --add-opens for the forked CLI JVM)"
-    SPARK_OPENS=(
-      --add-opens=java.base/java.lang=ALL-UNNAMED
-      --add-opens=java.base/java.lang.invoke=ALL-UNNAMED
-      --add-opens=java.base/java.io=ALL-UNNAMED
-      --add-opens=java.base/java.net=ALL-UNNAMED
-      --add-opens=java.base/java.nio=ALL-UNNAMED
-      --add-opens=java.base/java.util=ALL-UNNAMED
-      --add-opens=java.base/java.util.concurrent=ALL-UNNAMED
-      --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
-      --add-opens=java.base/sun.security.action=ALL-UNNAMED
-    )
-  fi
+  # The community CLI builds a SparkSession before it can report a missing capability. The module opens
+  # Spark needs on Java 17+ come from the jar's own Add-Opens manifest entry, so the jar runs here with
+  # no flags, exactly as the Docker image runs it.
   # Run an enterprise job on the community CLI and classify the outcome:
   #   names the missing capability/connector -> PASS
   #   timeout (rc 124: the CLI actually started the job) -> FAIL (leak)
@@ -140,7 +125,7 @@ if command -v java >/dev/null 2>&1; then
   #   ran but said nothing -> FAIL
   expect_refusal() { # <job-file> <grep-pattern> <label>
     local out rc
-    out="$(timeout 300 java "${SPARK_OPENS[@]}" \
+    out="$(timeout 300 java \
                             -Dignifyr.mappings.repository.folder-path="$WS/mappings" \
                             -Dignifyr.mappings.schemas.repository.folder-path="$WS/schemas" \
                             -jar "$CLI_JAR" run --job "$1" 2>&1)"; rc=$?
@@ -162,7 +147,7 @@ if command -v java >/dev/null 2>&1; then
   # first: with the rc and stderr dropped, a JVM that never got as far as printing anything left an
   # empty $lp, the grep matched nothing, and "no enterprise plugins" was reported -- the same verdict a
   # genuine leak would have produced. Keep stderr and require the header render() always prints.
-  lp="$(java "${SPARK_OPENS[@]}" -jar "$CLI_JAR" list-plugins 2>&1)"
+  lp="$(java -jar "$CLI_JAR" list-plugins 2>&1)"
   if ! has "$lp" "Installed Ignifyr extension(s):"; then
     bad "list-plugins produced no usable output on the community jar (the JVM did not get as far as rendering)"
   elif echo "$lp" | grep -qi "runtime-streaming\|connector-kafka\|redcap"; then

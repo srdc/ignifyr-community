@@ -5,7 +5,7 @@ import io.ignifyr.engine.util.FhirMappingJobFormatter
 import org.json4s.JsonAST.{JObject, JString}
 
 import java.util.UUID
-import javax.ws.rs.BadRequestException
+import jakarta.ws.rs.BadRequestException
 
 /**
  * A mapping job including one or more mapping tasks from a configured data source to a configured sink

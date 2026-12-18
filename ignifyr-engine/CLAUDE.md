@@ -37,10 +37,11 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
   separator and `spark.sql.catalog.spark_catalog` is a scalar, so both are deliberately excluded.
 - `spi/` — the ServiceLoader extension SPI: `IgnifyrExtension` (one per module; contributes source
   connectors, sinks, terminology/identity services, CLI commands, source-failure descriptors, schema
-  inferrers, streaming/scheduling capabilities, `sparkConfContributions`, `extraCapabilities`, and its own
+  inferrers, source discoverers, streaming/scheduling capabilities, `sparkConfContributions`, `extraCapabilities`, and its own
   job-model classes and json4s serializers — `jobModelClasses`/`jobSerializers`, see `util/` below),
   `ExtensionRegistry`, the provider traits — `SourceConnector`, `SinkProvider`, `CliCommandProvider`,
-  `SourceSchemaInferrer`, `SourceFailureDescriptor`, `StreamingExecutionProvider`, `SchedulerProvider`,
+  `SourceSchemaInferrer`, `SourceDiscoverer` (tables, columns and keys of a source from its own catalogue, never
+  its rows; `connector-sql` implements it with JDBC `DatabaseMetaData`), `SourceFailureDescriptor`, `StreamingExecutionProvider`, `SchedulerProvider`,
   `MappingTaskPipeline`, and `TerminologyServiceProvider`/`IdentityServiceProvider` (both in
   `IntegratedServiceProviders.scala`) — plus `ExtensionHints` (error-message module coordinates) and
   `core/CoreExtension`. **`CoreExtension` registers only the built-in CLI commands and the
@@ -129,9 +130,12 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
 - Two contracts in there are worth knowing before you touch the code they cover:
   `RunningJobRegistryTest` asserts that the future `registerBatchJob` returns completes **only after**
   input archiving has run (no sleep in the assertion — awaiting that future *is* the guarantee the
-  one-shot CLI relies on before `System.exit(0)`), and `SchemaConverterTest` deliberately covers only the
-  Spark→FHIR direction: `convertSchema` needs the base FHIR config of onfhir-libs (`BaseFhirConfig`) initialized, so it is exercised by
-  the server's long-tier `SchemaEndpointTest` instead.
+  one-shot CLI relies on before `System.exit(0)`), and `SchemaConverterTest` covers the Spark→FHIR
+  table and `convertSchema` for a self-contained logical schema under **both** `R4Parser` and `R5Parser`
+  (parsing a differential needs no `BaseFhirConfig`). The `R5` case must use `R5Parser` (it was `R4Parser`
+  until 2026-12-18): the two share the parsing code and differ only in the type sets that resolve
+  `fixed[x]`/`pattern[x]`. Schema handling that needs the base FHIR config is exercised by the server's
+  long-tier `SchemaEndpointTest`.
 - The engine has **no long-tier suites of its own** — there is no `io.ignifyr.integrationtest` source
   folder here (the pom's `integration-test` execution simply finds nothing). The suites that exercise the
   engine end-to-end live in the modules that supply the I/O: `ignifyr-connector-file`
