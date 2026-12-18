@@ -6,4 +6,5 @@ https://github.com/HL7/C-CDA-Examples, which is licensed CC0 1.0 Universal
 
 | File | Source |
 |---|---|
+| `CCD1.xml` | `Documents/CCD/CCD 1/CCD.XML`, fetched on 2026-12-18. CCD template `2.16.840.1.113883.10.20.22.1.2`, extension `2014-06-09` |
 | `CCD2.xml` | `Documents/CCD/CCD 2/CCD.xml`, fetched on 2026-12-18. CCD template `2.16.840.1.113883.10.20.22.1.2`, extension `2014-06-09` |

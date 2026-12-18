@@ -4,36 +4,31 @@ import io.ignifyr.connector.file.FileDataSourceReader
 import io.ignifyr.connector.file.format.FileFormatRegistry
 import io.ignifyr.connector.file.inline.{InlineSource, InlineSourceSettings}
 import io.ignifyr.engine.data.read.SourceHandler
-import io.ignifyr.engine.config.IgnifyrConfig
-import io.ignifyr.engine.mapping.{FhirMappingService, MappingTaskExecutor}
-import io.ignifyr.engine.model.{FhirMapping, FileSystemSource, FileSystemSourceSettings}
+import io.ignifyr.engine.mapping.FhirMappingService
+import io.ignifyr.engine.model.FhirMapping
 import io.ignifyr.engine.util.FhirMappingJobFormatter.formats
-import io.onfhir.path.FhirPathEvaluator
-import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.json4s._
 import org.json4s.jackson.JsonMethods
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Path}
 import java.util.zip.{ZipEntry, ZipOutputStream}
 import scala.concurrent.Await
 import scala.concurrent.duration.DurationInt
 import scala.util.Using
 
 /**
- * The CDA format read through the engine's source handler and the file connector, on the HL7 example CCD (`cda/hl7/CCD2.xml`, see the
- * README there): a file, a folder and a zip archive of documents, and a document given within the job. The rows are
- * turned into the mapping input as a mapping job does ([[MappingTaskExecutor.toMappingInput]]) and queried with the
- * FHIRPath evaluator of a mapping service, so the expressions here behave as they do in a mapping.
+ * The CDA format on the HL7 example CCD (`cda/hl7/CCD2.xml`): a file, a folder and a zip archive of documents, and a
+ * document given within the job, read and queried as a mapping job does ([[CdaTestSupport]]), so the expressions here
+ * behave as they do in a mapping. The CDA specifics (null flavors, templates, references, times, translations,
+ * negation) are in [[CdaSpecificsTest]].
  */
-class CdaSourceFormatTest extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
+class CdaSourceFormatTest extends AnyFlatSpec with Matchers with BeforeAndAfterAll with CdaTestSupport {
 
-  private val spark: SparkSession = IgnifyrConfig.sparkSession
   private val reader = new FileDataSourceReader(spark)
 
-  private val hl7Folder: Path = Paths.get(getClass.getResource("/cda/hl7").toURI)
   private val ccd: String = Files.readString(hl7Folder.resolve("CCD2.xml"))
 
   private val workFolder: Path = Files.createTempDirectory("cda-source-format-test")
@@ -43,36 +38,7 @@ class CdaSourceFormatTest extends AnyFlatSpec with Matchers with BeforeAndAfterA
     super.afterAll()
   }
 
-  private def settings(folder: Path) =
-    FileSystemSourceSettings("cda-test", "https://example.org/cda", folder.toAbsolutePath.toString)
-
-  private def binding(path: String, options: Map[String, String] = Map.empty) =
-    FileSystemSource(path = path, contentType = CdaSourceFormat.ContentType, options = options)
-
-  /** Reads a source as a mapping job does, through the engine's source handler */
-  private def read(folder: Path, path: String): DataFrame =
-    SourceHandler.readSource("cda", spark, binding(path), settings(folder), None)
-
-  /** The documents of a frame as mapping jobs see them */
-  private def documents(df: DataFrame): Seq[JObject] =
-    df.collect().toSeq.map(row => MappingTaskExecutor.toMappingInput(row, Seq("cda")).mainSource)
-
-  /** The FHIRPath evaluator a mapping evaluates its expressions with */
-  private val fhirPath: FhirPathEvaluator =
-    new FhirMappingService(
-      "job",
-      "task",
-      Seq("cda"),
-      Map.empty,
-      Seq.empty,
-      Seq.empty,
-      None,
-      None,
-      Map.empty,
-      None
-    ).templateEngine.fhirPathEvaluator
-
-  private lazy val document: JObject = documents(read(hl7Folder, "CCD2.xml")).head
+  private lazy val document: JObject = hl7Document("CCD2.xml")
 
   private def strings(expression: String, on: JObject = document): Seq[String] = fhirPath.evaluateString(expression, on)
 

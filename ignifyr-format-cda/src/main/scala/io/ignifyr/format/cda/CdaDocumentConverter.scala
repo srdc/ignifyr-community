@@ -22,7 +22,7 @@ import scala.collection.mutable
  *  - in a section's narrative (its `text`), every element's `xmlText` is all the text it contains, in order.
  *
  * Derived properties start with `_`, which no CDA name does: `_text` on a `reference` to `#id` (the text of the
- * narrative element with that `ID`), `_fhirDateTime` on a TS-typed element with a `value` (see [[CdaTime]]) and `_file`
+ * narrative element with that `ID`; none when there is no such element or it holds no text), `_fhirDateTime` on a TS-typed element with a `value` (see [[CdaTime]]) and `_file`
  * on the document. Elements of any other namespace are dropped, with a warning. The rules are written down in
  * `CLAUDE-CDA.md`.
  *
@@ -232,7 +232,7 @@ object CdaDocumentConverter {
         attributes.map { case (k, v) => k -> JString(v) }.toList ++
           children.map { case (k, values) => k -> JArray(values.toList) } ++
           Option(text).filter(_.nonEmpty).map(XML_TEXT -> JString(_)) ++
-          resolvedText.map(n => RESOLVED_TEXT -> JString(narrativeText(n))) ++
+          resolvedText.map(narrativeText).filter(_.nonEmpty).map(RESOLVED_TEXT -> JString(_)) ++
           fhirDateTime.map(FHIR_DATE_TIME -> JString(_))
       )
     }
