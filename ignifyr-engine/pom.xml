@@ -168,6 +168,13 @@
             <groupId>org.json4s</groupId>
             <artifactId>json4s-jackson_${scala.binary.version}</artifactId>
         </dependency>
+        <!-- The JAX-RS exceptions the engine throws for an invalid job (BadRequestException), which the
+             enterprise server maps to HTTP 400. Spark 3.5 used to supply the javax API transitively;
+             Spark 4 moved to Jakarta, so the engine declares the API it uses. -->
+        <dependency>
+            <groupId>jakarta.ws.rs</groupId>
+            <artifactId>jakarta.ws.rs-api</artifactId>
+        </dependency>
         <!-- Spark dependencies -->
         <dependency>
             <groupId>org.apache.spark</groupId>

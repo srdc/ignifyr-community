@@ -32,7 +32,7 @@ trait SchedulerProvider {
    * `ignifyrDbFolderPath`). Registers the scheduled execution (so it surfaces via [[isScheduled]] /
    * [[getScheduledExecutions]]) and starts the scheduler.
    *
-   * @throws javax.ws.rs.BadRequestException  if the cron expression is invalid
+   * @throws jakarta.ws.rs.BadRequestException if the cron expression is invalid
    * @throws IllegalArgumentException         if `ignifyrDbFolderPath` is empty
    */
   def scheduleMappingJob(

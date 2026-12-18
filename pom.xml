@@ -88,33 +88,50 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <maven.compiler.source>11</maven.compiler.source>
-        <maven.compiler.target>11</maven.compiler.target>
+        <!-- Spark 4.3, onfhir-libs 5.0.0 and spark-on-fhir 3.0.0 are Java 21 bytecode. -->
+        <maven.compiler.release>21</maven.compiler.release>
 
         <!-- This is a special placeholder to manage the version from a single property throughout the parent and child modules. No other property name can be used. -->
         <!-- https://maven.apache.org/maven-ci-friendly.html -->
-        <revision>2.1-SNAPSHOT</revision>
+        <revision>3.0-SNAPSHOT</revision>
         <skipITs>true</skipITs>
-        <scala.version>2.13.16</scala.version>
+        <!-- The Scala patch release Spark 4.3 is built with. Modules declare scala-library directly:
+             left to the transitive graph, json4s's 2.13.8 can win, depending on declaration order. -->
+        <scala.version>2.13.18</scala.version>
         <scala.binary.version>2.13</scala.binary.version>
 
         <!--Dependency versions-->
         <scala-logging.version>3.9.5</scala-logging.version>
-        <onfhir.version>4.0.1</onfhir.version>
-        <spark-on-fhir.version>2.0.0</spark-on-fhir.version>
-        <onfhir-definitions-microservices.version>2.0.0</onfhir-definitions-microservices.version>
-        <json4s.version>3.7.0-M11</json4s.version>
+        <!--
+          The Apache Spark 4.3 line. Spark decides the versions in this block, so do not move one of
+          them without the others: onfhir-libs 5.0.0, spark-on-fhir 3.0.0 and
+          onfhir-definition-microservices 3.0.0 are all built on Spark 4.3, Scala 2.13.18, Java 21
+          and json4s 4.0.7. json4s 4.0 moved the AST types out of org.json4s.JsonAST, so code built
+          on 3.7 does not link against it. Never take json4s 4.1+ either: it moved to the
+          io.github.json4s group, so both copies would land on the classpath.
+        -->
+        <spark.version>4.3.0</spark.version>
+        <onfhir.version>5.0.0</onfhir.version>
+        <spark-on-fhir.version>3.0.0</spark-on-fhir.version>
+        <onfhir-definitions-microservices.version>3.0.0</onfhir-definitions-microservices.version>
+        <json4s.version>4.0.7</json4s.version>
+        <!-- Stay on 2.21: Spark 4.3's jackson-module-scala refuses jackson-databind 2.22+, and the
+             Spark session then fails to start. 2.21.9 is the patched release onfhir-libs 5.0.0 uses. -->
+        <jackson.version>2.21.9</jackson.version>
+        <!-- The ANTLR runtime Spark 4.3 bundles. onfhir-path's FHIRPath parser is generated with 4.13.1
+             and cannot load on a runtime older than 4.10. -->
+        <antlr4.version>4.13.1</antlr4.version>
+        <jakarta.ws.rs.version>3.1.0</jakarta.ws.rs.version>
+        <!-- Delta publishes one build per Spark line; 4.5.0 is the first for Spark 4.3. -->
+        <delta.version>4.5.0</delta.version>
         <logback-more-appenders.version>1.8.8</logback-more-appenders.version>
         <fluent-logger.version>0.3.4</fluent-logger.version>
-        <com.fasterxml.version>2.15.1</com.fasterxml.version>
         <scalatest.version>3.2.17</scalatest.version>
-        <spark.version>3.5.4</spark.version>
-        <jackson.version>2.15.1</jackson.version>
         <logback.version>1.2.11</logback.version>
         <logstash-logback-encoder.version>7.2</logstash-logback-encoder.version>
         <typesafe.config.version>1.4.3</typesafe.config.version>
         <mockito.version>1.17.30</mockito.version>
-        <postgres.version>42.7.0</postgres.version>
+        <postgres.version>42.7.15</postgres.version>
         <h2db.version>2.2.224</h2db.version>
         <db2.version>12.1.0.0</db2.version>
         <cron4j.version>2.2.5</cron4j.version>
@@ -131,7 +148,7 @@
                 <plugin>
                     <groupId>net.alchim31.maven</groupId>
                     <artifactId>scala-maven-plugin</artifactId>
-                    <version>4.8.1</version>
+                    <version>4.10.1</version>
                     <configuration>
                         <scalaVersion>${scala.version}</scalaVersion>
                         <scalaCompatVersion>${scala.binary.version}</scalaCompatVersion>
@@ -178,14 +195,15 @@
                         <junitxml>.</junitxml>
                         <filereports>TestSuite.txt</filereports>
                         <!--
-                          Spark 3.5 reaches into JDK internals (e.g. StorageUtils -> sun.nio.ch.DirectBuffer),
-                          which JDK 17+ denies by default. spark-submit adds these options automatically via
+                          Spark reaches into JDK internals (e.g. StorageUtils -> sun.nio.ch.DirectBuffer), which
+                          Java 17+ denies by default. spark-submit adds these options automatically via
                           org.apache.spark.launcher.JavaModuleOptions, but these suites run Spark as an embedded
                           library in the JVM this plugin forks, so nothing adds them and every Spark-backed suite
-                          aborts with "cannot access class sun.nio.ch.DirectBuffer".
-                          -XX:+IgnoreUnrecognizedVMOptions keeps this valid on the JDK 11 target.
+                          aborts with "cannot access class sun.nio.ch.DirectBuffer". The list is Spark 4.3.0's
+                          JavaModuleOptions, without the incubator vector module (an optional speed-up that prints
+                          a warning in every forked JVM). The fat jars carry the same opens in their manifest.
                         -->
-                        <argLine>-XX:+IgnoreUnrecognizedVMOptions --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/sun.nio.cs=ALL-UNNAMED --add-opens=java.base/sun.security.action=ALL-UNNAMED --add-opens=java.base/sun.util.calendar=ALL-UNNAMED -Djdk.reflect.useDirectMethodHandle=false</argLine>
+                        <argLine>-XX:+IgnoreUnrecognizedVMOptions --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED --add-opens=java.base/jdk.internal.ref=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/sun.nio.cs=ALL-UNNAMED --add-opens=java.base/sun.security.action=ALL-UNNAMED --add-opens=java.base/sun.util.calendar=ALL-UNNAMED --add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED -Djdk.reflect.useDirectMethodHandle=false -Dio.netty.tryReflectionSetAccessible=true --enable-native-access=ALL-UNNAMED</argLine>
                     </configuration>
                     <executions>
                         <execution>
@@ -239,6 +257,8 @@
                                             <exclude>org.apache.spark:spark-sql-kafka-0-10_${scala.binary.version}</exclude>
                                             <exclude>it.sauronsoftware.cron4j:cron4j</exclude>
                                             <exclude>io.delta:delta-spark_${scala.binary.version}</exclude>
+                                            <!-- Delta 4.x also publishes per-Spark-line ids, e.g. delta-spark_4.3_2.13 -->
+                                            <exclude>io.delta:delta-spark_*_${scala.binary.version}</exclude>
                                             <exclude>com.ibm.db2:jcc</exclude>
                                             <exclude>net.logstash.logback:logstash-logback-encoder</exclude>
                                             <exclude>org.fluentd:fluent-logger</exclude>
@@ -400,18 +420,30 @@
             </dependency>
             <!-- The end of dependencies for Fluentd-Logback Integration-->
 
-            <!-- These are required for Spark and resolving among different versions coming from akka and json4s -->
-            <!-- Dependency from jackson-dataformat-csv and logstash-logback-encoder-->
+            <!--
+              Every Jackson artifact at one version: Spark, json4s, onfhir-libs, jackson-dataformat-csv and
+              logstash-logback-encoder each bring their own, and Spark fails to start if
+              jackson-module-scala and jackson-databind drift onto different minor lines. The BOM also
+              puts jackson-module-scala on 2.21.9, the same 2.21 line as Spark 4.3's own 2.21.2.
+            -->
             <dependency>
-                <groupId>com.fasterxml.jackson.core</groupId>
-                <artifactId>jackson-databind</artifactId>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
                 <version>${jackson.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
-            <!--            <dependency>-->
-            <!--                <groupId>com.fasterxml.jackson.module</groupId>-->
-            <!--                <artifactId>jackson-module-scala_${scala.binary.version}</artifactId>-->
-            <!--                <version>${com.fasterxml.version}</version>-->
-            <!--            </dependency>-->
+            <dependency>
+                <groupId>org.antlr</groupId>
+                <artifactId>antlr4-runtime</artifactId>
+                <version>${antlr4.version}</version>
+            </dependency>
+            <!-- The JAX-RS API, for its exceptions only. The version Spark 4.3's Jersey 3.1 brings. -->
+            <dependency>
+                <groupId>jakarta.ws.rs</groupId>
+                <artifactId>jakarta.ws.rs-api</artifactId>
+                <version>${jakarta.ws.rs.version}</version>
+            </dependency>
 
             <!-- Spark dependencies -->
             <dependency>
@@ -682,7 +714,7 @@
             <dependency>
                 <groupId>io.delta</groupId>
                 <artifactId>delta-spark_${scala.binary.version}</artifactId>
-                <version>3.0.0</version>
+                <version>${delta.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
