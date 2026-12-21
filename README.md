@@ -1545,6 +1545,12 @@ Or both. This will delete the source files after processing/mapping and save the
 
 While `archiveMode` works on a file-based basis, `saveErroneousRecords` works for each record/row in the source data.
 
+The log of a failed record (the `ignifyr-mappings.log` file and, in the Enterprise Edition, the Kibana dashboards) holds
+only the beginning of its source row (2,000 characters), with the length of the whole row (`sourceLength`) and the key
+of the row (`sourceKey`, a hash of its content, the same for every failure of that row). The whole row is kept only in
+the erroneous-records folder, so turn `saveErroneousRecords` on if you need the complete rows of the failed records,
+e.g. when one row is a large document such as a C-CDA document.
+
 Please also note that, the `archiveMode` config is only applicable for the file system source type.
 
 #### Batching Strategy

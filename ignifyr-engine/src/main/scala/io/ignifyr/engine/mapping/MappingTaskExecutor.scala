@@ -15,8 +15,6 @@ import org.apache.spark.sql.{DataFrame, Dataset, Row, SparkSession}
 import org.json4s.JsonAST.{JArray, JObject, JValue}
 import org.json4s.JsonDSL._
 
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.concurrent.TimeoutException
@@ -354,24 +352,8 @@ object MappingTaskExecutor {
   private def keepSourceOnce(results: Seq[FhirMappingResult]): Seq[FhirMappingResult] =
     results match {
       case first +: others if others.nonEmpty =>
-        val key = Some(sourceKeyOf(first.source))
+        val key = Some(FhirMappingResult.sourceKeyOf(first.source))
         first.copy(sourceKey = key) +: others.map(_.copy(source = "", sourceKey = key))
       case _ => results
     }
-
-  /**
-   * The key of a source row: a hash of its serialization. It is derived from the content rather than counted, so that
-   * it stays the same when Spark computes a partition of the results again (e.g. after losing a cached block), and two
-   * results with the same key always have the same source.
-   *
-   * @param source The serialized row
-   * @return The first 128 bits of the SHA-256 digest of the row, as 32 hexadecimal digits
-   */
-  private[engine] def sourceKeyOf(source: String): String =
-    MessageDigest
-      .getInstance("SHA-256")
-      .digest(source.getBytes(StandardCharsets.UTF_8))
-      .take(16)
-      .map(b => f"$b%02x")
-      .mkString
 }

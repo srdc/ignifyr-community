@@ -1,8 +1,10 @@
 package io.ignifyr.engine.model
 
 import ch.qos.logback.more.appenders.marker.MapMarker
-import io.ignifyr.engine.util.TimeUtil
+import io.ignifyr.engine.util.{LogTextUtil, TimeUtil}
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.sql.Timestamp
 
 /**
@@ -87,6 +89,8 @@ trait BaseFhirMappingResult {
  *                           resources (e.g. a whole C-CDA document) is held once, not once per resource. The sink
  *                           handler finds the source of such a result again by its key when the result fails to be
  *                           written. None for a row that produced a single result, which carries its own source.
+ *                           The log record of a failed result carries a key in any case: this one, or else the key
+ *                           of its source (see [[FhirMappingResult.sourceKeyOf]] and [[toMapMarker]]).
  */
 case class FhirMappingResult(
     jobId: String,
@@ -108,15 +112,44 @@ case class FhirMappingResult(
    */
   def hasSource: Boolean = source.nonEmpty
 
+  /**
+   * The key of the source row in the log record of this result: [[sourceKey]] when the row produced several results,
+   * otherwise the key of the source this result carries (see [[FhirMappingResult.sourceKeyOf]]). The log record holds
+   * only the beginning of the source, so the key is what tells two rows that begin alike apart. Being the same for all
+   * the results of a row, it also gathers the failures of one row. It must be computed from the whole source, before it
+   * is shortened. None only if the result carries neither, i.e. if its row could not be found again.
+   *
+   * Lazy, so that the source, which may be megabytes long, is hashed once for both the record and the message.
+   */
+  @transient private lazy val loggedSourceKey: Option[String] =
+    sourceKey.orElse(Option.when(hasSource)(FhirMappingResult.sourceKeyOf(source)))
+
+  /**
+   * The text logged for this result (the message of its log record): where the mapping failed, the beginning of the
+   * source, the key of the source row, and the error. Long texts are shortened as in [[toMapMarker]].
+   */
   override def toString: String = {
-    s"Mapping failure (${error.get.code}) for job '$jobId' and mappingTask '$mappingTaskName'${mappedFhirResource.flatMap(_.mappingExpr).map(e => s" within expression '$e'").getOrElse("")} execution '${executionId.getOrElse("")}'!\n" +
-      s"\tSource: $source\n" +
-      s"\tError: ${error.get.description}" +
-      error.get.expression.map(e => s"\n\tExpression: $e").getOrElse("")
+    val header = error.fold("Mapping result")(e => s"Mapping failure (${e.code})")
+    val expression = mappedFhirResource.flatMap(_.mappingExpr).map(e => s" within expression '$e'").getOrElse("")
+    val loggedSource =
+      if (hasSource) FhirMappingResult.shortenSource(source) else "(not available)"
+    s"$header for job '$jobId' and mappingTask '$mappingTaskName'$expression execution '${executionId.getOrElse("")}'!\n" +
+      s"\tSource: $loggedSource" +
+      loggedSourceKey.map(key => s"\n\tSource key: $key").getOrElse("") +
+      error.map(e => s"\n\tError: ${FhirMappingResult.shortenText(e.description)}").getOrElse("") +
+      error.flatMap(_.expression).map(e => s"\n\tExpression: ${FhirMappingResult.shortenText(e)}").getOrElse("")
   }
 
   /**
-   * Converts the FhirMappingResult to a MapMarker.
+   * Converts the FhirMappingResult to a MapMarker, the structured log record of a failed result: it is written to the
+   * audit log and, in the Enterprise Edition, shipped to Elasticsearch for the Kibana dashboards.
+   *
+   * The record holds the beginning of the source only ([[FhirMappingResult.LoggedSourceMaxLength]] characters), with the
+   * length of the whole source (`sourceLength`) and the key of the source row (`sourceKey`). The full row is kept in the
+   * erroneous-records archive when the job saves erroneous records. The error description, the error expression and
+   * the mapped resource are shortened to [[FhirMappingResult.LoggedTextMaxLength]] characters. A whole row (e.g. a
+   * C-CDA document of several megabytes) would make the log files grow by as much per failure, and Elasticsearch
+   * rejects a record holding a keyword value longer than 32,766 bytes, which then never reaches Kibana.
    *
    * @return The MapMarker object representing the FhirMappingResult.
    */
@@ -129,10 +162,13 @@ case class FhirMappingResult(
     markerMap.put("executionId", executionId.getOrElse(""))
     markerMap.put("mappingTaskName", mappingTaskName)
     markerMap.put("mappingExpr", mappedFhirResource.flatMap(_.mappingExpr).orNull)
-    markerMap.put("source", source)
-    markerMap.put("errorCode", error.get.code)
-    markerMap.put("errorDesc", error.get.description)
-    markerMap.put("errorExpr", error.get.expression.getOrElse(""))
+    // The dashboards group the failures by these values: keep them present, as empty strings rather than missing.
+    markerMap.put("source", FhirMappingResult.shortenSource(source))
+    markerMap.put("sourceLength", source.length)
+    markerMap.put("sourceKey", loggedSourceKey.getOrElse(""))
+    markerMap.put("errorCode", error.map(_.code).getOrElse(""))
+    markerMap.put("errorDesc", error.map(e => FhirMappingResult.shortenText(e.description)).getOrElse(""))
+    markerMap.put("errorExpr", error.flatMap(_.expression).map(FhirMappingResult.shortenText).getOrElse(""))
     markerMap.put("eventId", eventId)
     // Set the result to "STARTED" to ensure proper display in the Kibana dashboard,
     // preventing the display of a "-" in the relevant column when the result is not yet available.
@@ -143,13 +179,50 @@ case class FhirMappingResult(
     // For example, "2024-08-28_13:54:44.740" may be rounded to "2024-08-28_13:54:44.000" in Elasticsearch.
     // This rounding leads to the loss of crucial millisecond information, which is important for accurately sorting logs.
     markerMap.put("@timestamp", TimeUtil.getCurrentISOTime)
-    // create a new MapMarker using the marker map
-    val marker: MapMarker = new MapMarker("marker", markerMap)
     // add mappedResource to the marker map if error code is INVALID_RESOURCE
-    if (mappedFhirResource.isDefined && error.get.code == FhirMappingErrorCodes.INVALID_RESOURCE)
-      markerMap.put("mappedResource", mappedFhirResource.get.mappedResource.get)
-    marker
+    if (error.exists(_.code == FhirMappingErrorCodes.INVALID_RESOURCE))
+      mappedFhirResource
+        .flatMap(_.mappedResource)
+        .foreach(resource => markerMap.put("mappedResource", FhirMappingResult.shortenText(resource)))
+    // create a new MapMarker using the marker map
+    new MapMarker("marker", markerMap)
   }
+}
+
+object FhirMappingResult {
+
+  /**
+   * The length (in characters) the source of a result is shortened to in its log record. It keeps the record small
+   * and the "Source" column of the Kibana dashboard readable; the full row is in the erroneous-records archive.
+   */
+  final val LoggedSourceMaxLength: Int = 2000
+
+  /**
+   * The length (in characters) the other long texts of a result (error description, error expression, mapped
+   * resource) are shortened to in its log record. It stays below the `ignore_above` of 8,191 characters the Enterprise
+   * index template sets on keyword fields, so that a shortened value is still indexed and shown in Kibana.
+   */
+  final val LoggedTextMaxLength: Int = 8000
+
+  /**
+   * The key of a source row: a hash of its serialization. It is derived from the content rather than counted, so that
+   * it stays the same when Spark computes a partition of the results again (e.g. after losing a cached block), and two
+   * results with the same key always have the same source.
+   *
+   * @param source The serialized row
+   * @return The first 128 bits of the SHA-256 digest of the row, as 32 hexadecimal digits
+   */
+  def sourceKeyOf(source: String): String =
+    MessageDigest
+      .getInstance("SHA-256")
+      .digest(source.getBytes(StandardCharsets.UTF_8))
+      .take(16)
+      .map(b => f"$b%02x")
+      .mkString
+
+  private def shortenSource(source: String): String = LogTextUtil.shorten(source, LoggedSourceMaxLength)
+
+  private def shortenText(text: String): String = LogTextUtil.shorten(text, LoggedTextMaxLength)
 }
 
 /**

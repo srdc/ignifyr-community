@@ -45,7 +45,14 @@ object SinkHandler {
       df: Dataset[FhirMappingResult],
       resourceWriter: BaseSinkWriter
   ): Unit =
-    writeMappingResult(spark, mappingJobExecution, mappingTaskName, df, resourceWriter, ExtensionRegistry.resourceValidator)
+    writeMappingResult(
+      spark,
+      mappingJobExecution,
+      mappingTaskName,
+      df,
+      resourceWriter,
+      ExtensionRegistry.resourceValidator
+    )
 
   /**
    * [[writeMappingResult]] with the resource validator provider given explicitly (the installed one by default), so
@@ -271,19 +278,16 @@ object SinkHandler {
     if (numOfNotMapped > 0 || numOfInvalids > 0) {
       mappingErrors
         .union(invalidInputs)
-        .foreach(r =>
-          logger.warn(
-            r.copy(executionId = Some(mappingJobExecution.id)).toMapMarker,
-            r.copy(executionId = Some(mappingJobExecution.id)).toString
-          )
-        )
+        .foreach(r => logResult(r.copy(executionId = Some(mappingJobExecution.id))))
     }
     if (numOfNotWritten > 0)
-      notWrittenResources.forEach(r =>
-        logger.warn(
-          r.copy(executionId = Some(mappingJobExecution.id)).toMapMarker,
-          r.copy(executionId = Some(mappingJobExecution.id)).toString
-        )
-      )
+      notWrittenResources.forEach(r => logResult(r.copy(executionId = Some(mappingJobExecution.id))))
   }
+
+  /**
+   * Logs a result that was not mapped or not written, with its log record (see [[FhirMappingResult.toMapMarker]]).
+   * The record is built once, and only if the warning is logged: building it hashes the source of the row.
+   */
+  private def logResult(result: FhirMappingResult): Unit =
+    if (logger.underlying.isWarnEnabled) logger.underlying.warn(result.toMapMarker, result.toString)
 }
