@@ -10,6 +10,8 @@ import org.json4s.{JArray, JObject}
 
 import java.io.File
 import java.util
+import scala.collection.mutable
+import scala.jdk.CollectionConverters._
 import scala.util.Try
 
 /**
@@ -54,7 +56,7 @@ object ErroneousRecordWriter {
       }
       if (!notWrittenResources.isEmpty) {
         import spark.implicits._
-        val notWrittenResourcesDs = spark.createDataset[FhirMappingResult](notWrittenResources)
+        val notWrittenResourcesDs = spark.createDataset[FhirMappingResult](onePerSourceRow(notWrittenResources))
         this.writeErroneousDataset(
           mappingJobExecution,
           notWrittenResourcesDs,
@@ -63,6 +65,22 @@ object ErroneousRecordWriter {
         )
       }
     }
+  }
+
+  /**
+   * One of the results that were not written for each source row: the archive holds the rows to map again, and a row
+   * whose resources are rejected by the sink is archived once however many of them are rejected. The results of one row
+   * share its [[FhirMappingResult.sourceKey]]; a result without one is the only result of its row.
+   *
+   * The key is derived from the content of the row, so rows with the same content whose resources are rejected in the
+   * same chunk are archived once: mapping them again gives the same resources.
+   *
+   * @param notWrittenResources The results that were not written, carrying their source
+   * @return A result for each source row among them, in their order
+   */
+  private[processing] def onePerSourceRow(notWrittenResources: util.List[FhirMappingResult]): Seq[FhirMappingResult] = {
+    val archivedKeys = mutable.Set.empty[String]
+    notWrittenResources.asScala.toSeq.filter(_.sourceKey.forall(archivedKeys.add))
   }
 
   /**

@@ -15,6 +15,8 @@ import org.apache.spark.sql.{DataFrame, Dataset, Row, SparkSession}
 import org.json4s.JsonAST.{JArray, JObject, JValue}
 import org.json4s.JsonDSL._
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.concurrent.TimeoutException
@@ -140,7 +142,7 @@ object MappingTaskExecutor {
   ): Seq[FhirMappingResult] = {
     input.validationErrors match {
       // If input is valid
-      case Nil => executeMappingOnValidInput(input.mainSource, input.otherSources, fhirMappingService, executionId)
+      case Nil => executeMappingOnValidInput(input, fhirMappingService, executionId)
       // If the input is not valid, return the error
       case validationErrors =>
         Seq(
@@ -150,7 +152,7 @@ object MappingTaskExecutor {
             timestamp = Timestamp.from(Instant.now()),
             source = fhirMappingService.sources match {
               case Seq(_) => Serialization.write(input.mainSource)
-              case _ => Serialization.write(JObject("mainSource" -> input.mainSource) ~ input.otherSources)
+              case _ => input.serialized
             },
             error = Some(
               FhirMappingError(
@@ -168,18 +170,20 @@ object MappingTaskExecutor {
   /**
    * Execute the mapping on a valid JSON converted input
    *
-   * @param jo                 Input object
-   * @param otherInputs        Objects of the other sources, by source alias
+   * @param input              Input to be mapped, without validation errors
    * @param fhirMappingService Mapping service
    * @param executionId        Id of FhirMappingJobExecution object
    * @return
    */
   private def executeMappingOnValidInput(
-      jo: JObject,
-      otherInputs: Map[String, JValue],
+      input: MappingInput,
       fhirMappingService: FhirMappingService,
       executionId: Option[String] = None
   ): Seq[FhirMappingResult] = {
+    val jo = input.mainSource
+    val otherInputs = input.otherSources
+    // Serialized once for the row, however many results it produces
+    val source = input.serialized
 
     val results =
       try {
@@ -206,7 +210,7 @@ object MappingTaskExecutor {
                 jobId = fhirMappingService.jobId,
                 mappingTaskName = fhirMappingService.mappingTaskName,
                 timestamp = Timestamp.from(Instant.now()),
-                source = Serialization.write(JObject("mainSource" -> jo) ~ otherInputs),
+                source = source,
                 mappedFhirResource = Some(
                   MappedFhirResource(
                     mappedResource = Some(Serialization.write(JArray(resources.toList))),
@@ -225,7 +229,7 @@ object MappingTaskExecutor {
                 jobId = fhirMappingService.jobId,
                 mappingTaskName = fhirMappingService.mappingTaskName,
                 timestamp = Timestamp.from(Instant.now()),
-                source = Serialization.write(JObject("mainSource" -> jo) ~ otherInputs),
+                source = source,
                 mappedFhirResource = Some(
                   MappedFhirResource(
                     mappedResource = Some(Serialization.write(r)),
@@ -263,7 +267,7 @@ object MappingTaskExecutor {
               jobId = fhirMappingService.jobId,
               mappingTaskName = fhirMappingService.mappingTaskName,
               timestamp = Timestamp.from(Instant.now()),
-              source = Serialization.write(JObject("mainSource" -> jo) ~ otherInputs),
+              source = source,
               error = Some(
                 FhirMappingError(
                   code = FhirMappingErrorCodes.MAPPING_ERROR,
@@ -287,7 +291,7 @@ object MappingTaskExecutor {
               jobId = fhirMappingService.jobId,
               mappingTaskName = fhirMappingService.mappingTaskName,
               timestamp = Timestamp.from(Instant.now()),
-              source = Serialization.write(JObject("mainSource" -> jo) ~ otherInputs),
+              source = source,
               error = Some(
                 FhirMappingError(
                   code = FhirMappingErrorCodes.MAPPING_ERROR,
@@ -305,7 +309,7 @@ object MappingTaskExecutor {
               jobId = fhirMappingService.jobId,
               mappingTaskName = fhirMappingService.mappingTaskName,
               timestamp = Timestamp.from(Instant.now()),
-              source = Serialization.write(JObject("mainSource" -> jo) ~ otherInputs),
+              source = source,
               error = Some(
                 FhirMappingError(
                   code = FhirMappingErrorCodes.MAPPING_TIMEOUT,
@@ -324,7 +328,7 @@ object MappingTaskExecutor {
               jobId = fhirMappingService.jobId,
               mappingTaskName = fhirMappingService.mappingTaskName,
               timestamp = Timestamp.from(Instant.now()),
-              source = Serialization.write(JObject("mainSource" -> jo) ~ otherInputs),
+              source = source,
               error = Some(
                 FhirMappingError(
                   code = FhirMappingErrorCodes.UNEXPECTED_PROBLEM,
@@ -336,6 +340,38 @@ object MappingTaskExecutor {
             )
           )
       }
-    results
+    keepSourceOnce(results)
   }
+
+  /**
+   * Keeps the source of a row on the first of its results only, when it has several: all of them get the key of the row
+   * (see [[FhirMappingResult.sourceKey]]) and the others an empty source. A row mapped to many resources (e.g. a C-CDA
+   * document mapped to thousands of Observations) is then held, cached and shipped once rather than once per resource.
+   *
+   * @param results The results of one row, all carrying its source
+   * @return The same results, the source kept on the first one only if there are several
+   */
+  private def keepSourceOnce(results: Seq[FhirMappingResult]): Seq[FhirMappingResult] =
+    results match {
+      case first +: others if others.nonEmpty =>
+        val key = Some(sourceKeyOf(first.source))
+        first.copy(sourceKey = key) +: others.map(_.copy(source = "", sourceKey = key))
+      case _ => results
+    }
+
+  /**
+   * The key of a source row: a hash of its serialization. It is derived from the content rather than counted, so that
+   * it stays the same when Spark computes a partition of the results again (e.g. after losing a cached block), and two
+   * results with the same key always have the same source.
+   *
+   * @param source The serialized row
+   * @return The first 128 bits of the SHA-256 digest of the row, as 32 hexadecimal digits
+   */
+  private[engine] def sourceKeyOf(source: String): String =
+    MessageDigest
+      .getInstance("SHA-256")
+      .digest(source.getBytes(StandardCharsets.UTF_8))
+      .take(16)
+      .map(b => f"$b%02x")
+      .mkString
 }

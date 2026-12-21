@@ -41,6 +41,8 @@ trait BaseFhirMappingResult {
    *    ... // Data from observations source
    *  }
    * }
+   *
+   * A [[FhirMappingResult]] may leave it empty: see [[FhirMappingResult.sourceKey]].
    */
   val source: String
 
@@ -79,6 +81,12 @@ trait BaseFhirMappingResult {
  *                           no discriminator. Sinks may use it only for routing/partitioning (e.g. the file
  *                           sink's partition-by-resource-type layout) — it is never validated against FHIR.
  * @param mappedFhirResource The mapped FHIR Resource
+ * @param sourceKey          Set on the results of a source row that produced more than one result: the same key on
+ *                           all of them, derived from the content of the row. Only the first of these results
+ *                           carries the row in `source`; the others leave it empty, so that a row mapped to many
+ *                           resources (e.g. a whole C-CDA document) is held once, not once per resource. The sink
+ *                           handler finds the source of such a result again by its key when the result fails to be
+ *                           written. None for a row that produced a single result, which carries its own source.
  */
 case class FhirMappingResult(
     jobId: String,
@@ -89,9 +97,16 @@ case class FhirMappingResult(
     executionId: Option[String] = None,
     projectId: Option[String] = None,
     resourceType: Option[String] = None,
-    mappedFhirResource: Option[MappedFhirResource] = None
+    mappedFhirResource: Option[MappedFhirResource] = None,
+    sourceKey: Option[String] = None
 ) extends BaseFhirMappingResult {
   final val eventId: String = "MAPPING_RESULT"
+
+  /**
+   * Whether this result carries its source row. Only a result whose row is held by another result with the same
+   * [[sourceKey]] does not.
+   */
+  def hasSource: Boolean = source.nonEmpty
 
   override def toString: String = {
     s"Mapping failure (${error.get.code}) for job '$jobId' and mappingTask '$mappingTaskName'${mappedFhirResource.flatMap(_.mappingExpr).map(e => s" within expression '$e'").getOrElse("")} execution '${executionId.getOrElse("")}'!\n" +
@@ -201,6 +216,29 @@ case class MappedFhirResource(
 )
 
 object FhirMappingResultConverter {
+
+  /**
+   * The key grouping the results of one source row: the [[FhirMappingResult.sourceKey]] shared by the results of a row
+   * that produced several, otherwise the source carried by the row's single result.
+   */
+  def rowKeyOf(result: FhirMappingResult): String = result.sourceKey.getOrElse(result.source)
+
+  /**
+   * Converts the results of one source row, grouped by [[rowKeyOf]], into a FhirMappingResultsForInput instance. The
+   * source is taken from the result that carries it.
+   *
+   * @param iter The mapping results of the row.
+   * @return A FhirMappingResultsForInput containing the aggregated results.
+   * @throws IllegalArgumentException if the iterator is empty or none of the results carries the source.
+   */
+  def convertRowResultsToFhirMappingResultsForInput(iter: Iterator[FhirMappingResult]): FhirMappingResultsForInput = {
+    val results = iter.toSeq
+    val source = results
+      .find(_.hasSource)
+      .getOrElse(throw new IllegalArgumentException("None of the mapping results carries the source of the row!"))
+      .source
+    convertToFhirMappingResultsForInput(source, results.iterator)
+  }
 
   /**
    * Converts a group of FHIR mapping results into a FhirMappingResultsForInput instance.

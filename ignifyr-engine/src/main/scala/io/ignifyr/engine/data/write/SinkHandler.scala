@@ -12,16 +12,22 @@ import io.ignifyr.engine.spi.{
   ResourceValidatorProvider,
   ValidationIssue
 }
+import org.apache.spark.sql.functions.{broadcast, col, length}
 import org.apache.spark.sql.{Dataset, SparkSession}
 import org.apache.spark.util.CollectionAccumulator
 import org.json4s.DefaultFormats
 import org.json4s.jackson.Serialization
 
 import java.util
+import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
 
 object SinkHandler {
   val logger: Logger = Logger(this.getClass)
+
+  /** The columns of a [[FhirMappingResult]] holding its source row and the key of the row */
+  private val SourceColumn = "source"
+  private val SourceKeyColumn = "sourceKey"
 
   /**
    * Writes the FHIR mapping results to the specified resource writer.
@@ -87,11 +93,14 @@ object SinkHandler {
       )
     else
       resourceWriter.write(spark, resourcesToWrite, fhirWriteProblemsAccum)
+    // The results that were not written are logged and archived with their source rows, looked up while the results
+    // are still cached
+    val notWrittenResources = withSources(spark, df, fhirWriteProblemsAccum.value)
     logMappingJobResult(
       mappingJobExecution,
       mappingTaskName,
       mappedResults,
-      fhirWriteProblemsAccum.value,
+      notWrittenResources,
       mappingErrors,
       invalidInputs
     )
@@ -101,13 +110,54 @@ object SinkHandler {
       spark,
       mappingJobExecution,
       mappingTaskName,
-      fhirWriteProblemsAccum.value,
+      notWrittenResources,
       mappingErrors,
       invalidInputs
     )
     // Unpersist the data frames
     validatedResults.foreach(_.unpersist())
     df.unpersist()
+  }
+
+  /**
+   * Gives back their source to the results that do not carry it: the results of a row that produced several keep the
+   * row on the first of them only (see [[FhirMappingResult.sourceKey]]), and any of them may be the one a sink rejects.
+   * The source is looked up by key among all the results of the chunk, which hold every row at least once.
+   *
+   * The results of one row get the same string, so a row is held once on the driver however many of its resources are
+   * rejected.
+   *
+   * @param results  All the results of the chunk (cached)
+   * @param problems The results that were not written
+   * @return The results that were not written, each carrying its source (unless it cannot be found)
+   */
+  private[ignifyr] def withSources(
+      spark: SparkSession,
+      results: Dataset[FhirMappingResult],
+      problems: util.List[FhirMappingResult]
+  ): util.List[FhirMappingResult] = {
+    val missingKeys = problems.asScala.filterNot(_.hasSource).flatMap(_.sourceKey).distinct.toSeq
+    if (missingKeys.isEmpty) problems
+    else {
+      import spark.implicits._
+      val sources: Map[String, String] = results
+        .where(col(SourceKeyColumn).isNotNull && length(col(SourceColumn)) > 0)
+        .select(SourceKeyColumn, SourceColumn)
+        .join(broadcast(missingKeys.toDF(SourceKeyColumn)), Seq(SourceKeyColumn), "left_semi")
+        .dropDuplicates(SourceKeyColumn)
+        .as[(String, String)]
+        .collect()
+        .toMap
+      val missingSource = missingKeys.filterNot(sources.contains)
+      if (missingSource.nonEmpty)
+        logger.warn(s"The source row of ${missingSource.size} result(s) not written could not be found.")
+      problems.asScala
+        .map(problem =>
+          if (problem.hasSource) problem
+          else problem.sourceKey.flatMap(sources.get).fold(problem)(source => problem.copy(source = source))
+        )
+        .asJava
+    }
   }
 
   /**
