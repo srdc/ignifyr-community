@@ -1,6 +1,9 @@
 package io.ignifyr.engine.mapping
 
+import io.onfhir.definitions.common.model.Json4sSupport.formats
 import org.json4s.JsonAST.{JObject, JValue}
+import org.json4s.JsonDSL._
+import org.json4s.jackson.Serialization
 
 /**
  * One input of a mapping, as the mapping expressions see it: the row of the main source, plus the rows of the other
@@ -22,4 +25,11 @@ final case class MappingInput(
     mainSource: JObject,
     otherSources: Map[String, JValue] = Map.empty,
     validationErrors: Seq[String] = Seq.empty
-)
+) {
+
+  /**
+   * The input as the results of mapping it carry it (see [[io.ignifyr.engine.model.FhirMappingResult.source]]): the
+   * main source's row under "mainSource" and the other sources' rows under their aliases.
+   */
+  def serialized: String = Serialization.write(JObject("mainSource" -> mainSource) ~ otherSources)
+}

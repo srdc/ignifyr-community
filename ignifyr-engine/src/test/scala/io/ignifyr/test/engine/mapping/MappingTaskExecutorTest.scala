@@ -35,11 +35,21 @@ class MappingTaskExecutorTest extends AnyFlatSpec with Matchers {
 
   private lazy val spark: SparkSession = IgnifyrConfig.sparkSession
 
-  /** A mapping of `patient` (and, when multi-source, the joined `observation`s) to a Patient resource. */
+  /**
+   * A mapping of `patient` (and, when multi-source, the joined `observation`s) to a Patient resource, and to a resource
+   * more for each of `moreValues`.
+   */
   private def mapping(
       multiSource: Boolean = false,
-      value: String = """{"resourceType": "Patient", "id": "{{pid}}"}"""
+      value: String = """{"resourceType": "Patient", "id": "{{pid}}"}""",
+      moreValues: Seq[String] = Nil
   ): FhirMapping = {
+    val expressions = (value +: moreValues).zipWithIndex
+      .map { case (v, i) =>
+        val name = if (i == 0) "patient" else s"resource$i"
+        s"""{"expression": {"name": "$name", "language": "application/fhir-template+json", "value": $v}}"""
+      }
+      .mkString(", ")
     val sources =
       if (multiSource)
         """[{"alias": "patient", "url": "http://p", "joinOn": ["pid"]}, {"alias": "observation", "url": "http://o", "joinOn": ["pid"]}]"""
@@ -48,7 +58,7 @@ class MappingTaskExecutorTest extends AnyFlatSpec with Matchers {
       .parse(s"""{
          |  "id": "patient-mapping", "url": "http://patient-mapping", "name": "patient-mapping",
          |  "source": $sources,
-         |  "mapping": [{"expression": {"name": "patient", "language": "application/fhir-template+json", "value": $value}}]
+         |  "mapping": [$expressions]
          |}""".stripMargin)
       .extract[FhirMapping]
   }
@@ -149,6 +159,7 @@ class MappingTaskExecutorTest extends AnyFlatSpec with Matchers {
     result.mappedFhirResource.get.mappingExpr shouldBe Some("patient")
     result.resourceType shouldBe Some("Patient")
     result.source shouldBe """{"mainSource":{"pid":"p1"}}"""
+    result.sourceKey shouldBe None
     (result.jobId, result.mappingTaskName, result.executionId, result.projectId) shouldBe
       ("job-1", "task-1", Some("execution-1"), Some("project-1"))
   }
@@ -199,9 +210,69 @@ class MappingTaskExecutorTest extends AnyFlatSpec with Matchers {
     results.head.mappedFhirResource.flatMap(_.mappedResource) shouldBe None
   }
 
+  /** A mapping of `patient` to a Patient and two Observations */
+  private val threeResourceMapping = mapping(moreValues =
+    Seq(
+      """{"resourceType": "Observation", "id": "{{pid}}-1", "status": "final"}""",
+      """{"resourceType": "Observation", "id": "{{pid}}-2", "status": "final"}"""
+    )
+  )
+
+  it should "keep the source of an input mapped to several resources on the first of its results only" in {
+    val results = MappingTaskExecutor.executeMappingOnInput(
+      MappingInput(JObject("pid" -> JString("p1"))),
+      mappingService(threeResourceMapping)
+    )
+    results.map(resourceOf(_) \ "id") shouldBe Seq(JString("p1"), JString("p1-1"), JString("p1-2"))
+    results.map(_.source) shouldBe Seq("""{"mainSource":{"pid":"p1"}}""", "", "")
+    results.map(_.hasSource) shouldBe Seq(true, false, false)
+    results.flatMap(_.sourceKey).distinct should have size 1
+    results.head.sourceKey.get should fullyMatch regex "[0-9a-f]{32}"
+  }
+
+  it should "derive the key of an input from its content" in {
+    def keyOf(pid: String): Option[String] =
+      MappingTaskExecutor
+        .executeMappingOnInput(MappingInput(JObject("pid" -> JString(pid))), mappingService(threeResourceMapping))
+        .head
+        .sourceKey
+    keyOf("p1") shouldBe keyOf("p1")
+    keyOf("p1") should not be keyOf("p2")
+  }
+
+  it should "keep the source on the single result of a failing input mapped to several resources" in {
+    val results = MappingTaskExecutor.executeMappingOnInput(
+      MappingInput(JObject("pid" -> JString("p1"))),
+      mappingService(
+        mapping(moreValues = Seq("""{"resourceType": "Observation", "id": "{{pid.noSuchFunction()}}"}"""))
+      )
+    )
+    results should have size 1
+    results.head.error.map(_.code) shouldBe Some(FhirMappingErrorCodes.MAPPING_ERROR)
+    results.head.source shouldBe """{"mainSource":{"pid":"p1"}}"""
+    results.head.sourceKey shouldBe None
+  }
+
+  "FhirMappingResultConverter" should "group the results of a row by its key, with the source its first result carries" in {
+    val inputs = Seq("p1", "p2").map(pid => MappingInput(JObject("pid" -> JString(pid))))
+    val service = mappingService(threeResourceMapping)
+    val results = inputs.flatMap(MappingTaskExecutor.executeMappingOnInput(_, service))
+    // the row's results in another order than the mapping produced them
+    val grouped = results.reverse
+      .groupBy(FhirMappingResultConverter.rowKeyOf)
+      .values
+      .map(rowResults => FhirMappingResultConverter.convertRowResultsToFhirMappingResultsForInput(rowResults.iterator))
+      .toSeq
+      .sortBy(_.source)
+    grouped.map(_.source) shouldBe inputs.map(_.serialized)
+    grouped.map(_.mappedFhirResources.size) shouldBe Seq(3, 3)
+  }
+
   /** The results without their timestamps, which differ between two runs */
   private def comparable(results: Seq[FhirMappingResult]): Seq[FhirMappingResult] =
-    results.map(_.copy(timestamp = null)).sortBy(_.source)
+    results
+      .map(_.copy(timestamp = null))
+      .sortBy(result => (result.sourceKey, result.source, result.mappedFhirResource.flatMap(_.mappedResource)))
 
   "executeMapping" should "produce what executeMappingOnInput produces for each input of a single-source DataFrame" in {
     val rows = Seq(patient("p1", "F"), patient("p2", "M", "p2 is invalid"), patient("p3", null))
@@ -241,6 +312,24 @@ class MappingTaskExecutorTest extends AnyFlatSpec with Matchers {
       )
 
     viaSpark should have size 3
+    comparable(viaSpark) shouldBe comparable(perInput)
+  }
+
+  it should "produce what executeMappingOnInput produces for inputs mapped to several resources" in {
+    val rows = Seq(patient("p1", "F"), patient("p2", "M"), patient("p3", "F", "p3 is invalid"))
+    val service = mappingService(threeResourceMapping)
+    val df = spark.createDataFrame(rows.asJava, patientSchema)
+
+    val viaSpark = MappingTaskExecutor.executeMapping(spark, df, service).collect().toSeq
+    val perInput = df
+      .collect()
+      .toSeq
+      .flatMap(row =>
+        MappingTaskExecutor.executeMappingOnInput(MappingTaskExecutor.toMappingInput(row, service.sources), service)
+      )
+
+    viaSpark should have size 7
+    viaSpark.count(_.hasSource) shouldBe 3
     comparable(viaSpark) shouldBe comparable(perInput)
   }
 

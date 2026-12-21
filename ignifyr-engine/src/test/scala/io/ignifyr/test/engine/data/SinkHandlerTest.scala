@@ -11,13 +11,16 @@ import io.ignifyr.engine.spi.{
   ValidationIssue
 }
 import io.ignifyr.test.engine.data.SinkHandlerTest.StubValidatorProvider
+import org.apache.commons.io.FileUtils
 import org.apache.spark.sql.{Dataset, SparkSession}
 import org.apache.spark.util.CollectionAccumulator
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import java.io.File
 import java.sql.Timestamp
 import java.time.Instant
+import scala.jdk.CollectionConverters._
 
 /**
  * `SinkHandler` decides what actually reaches a sink: it splits the mapping results into invalid inputs,
@@ -43,6 +46,26 @@ class SinkHandlerTest extends AnyFlatSpec with Matchers {
       written = df.collect().toSeq
       problemsBeforeWrite = problemsAccumulator.value.toArray(Array.empty[FhirMappingResult]).toSeq
     }
+    override def validate(): Unit = ()
+  }
+
+  /**
+   * Rejects the resources that do not carry their source row (the results of a row but its first), as a sink that
+   * reports what it could not write: the sink handler has to find their row again to log and archive them.
+   */
+  private class RejectingWriter extends BaseSinkWriter(FileSystemSinkSettings("./out", SinkContentTypes.NDJSON)) {
+    override def write(
+        spark: SparkSession,
+        df: Dataset[FhirMappingResult],
+        problemsAccumulator: CollectionAccumulator[FhirMappingResult]
+    ): Unit =
+      df.collect()
+        .filterNot(_.hasSource)
+        .foreach(result =>
+          problemsAccumulator.add(
+            result.copy(error = Some(FhirMappingError(FhirMappingErrorCodes.INVALID_RESOURCE, "rejected")))
+          )
+        )
     override def validate(): Unit = ()
   }
 
@@ -164,7 +187,8 @@ class SinkHandlerTest extends AnyFlatSpec with Matchers {
   }
 
   it should "report an invalid resource as invalid_resource with its issues, before the write" in {
-    val writer = writeValidated(result("invalid", mappedResource = Some("""{"resourceType":"Patient","invalid":true}""")))
+    val writer =
+      writeValidated(result("invalid", mappedResource = Some("""{"resourceType":"Patient","invalid":true}""")))
     writer.problemsBeforeWrite.map(_.source) shouldBe Seq("invalid")
     val error = writer.problemsBeforeWrite.head.error.get
     error.code shouldBe FhirMappingErrorCodes.INVALID_RESOURCE
@@ -194,6 +218,73 @@ class SinkHandlerTest extends AnyFlatSpec with Matchers {
     // The community engine has no resource validator module on its test classpath
     a[MissingCapabilityException] should be thrownBy SinkHandler.requireResourceValidator(validatingExecution)
     noException should be thrownBy SinkHandler.requireResourceValidator(execution)
+  }
+
+  /*
+   * The results of a row mapped to several resources keep the row on the first of them only, with the row's key on all
+   * of them (MappingTaskExecutor does so). Any of them may be rejected by the sink, and a rejected one is logged and
+   * archived with its row, so the sink handler gives it back its source.
+   */
+
+  /** The results of a document mapped to three resources: only the first carries the document */
+  private def resultsOfDocument(document: String, key: String): Seq[FhirMappingResult] =
+    (1 to 3).map(i =>
+      result(if (i == 1) document else "", mappedResource = Some(s"""{"resourceType":"Observation","id":"o$i"}"""))
+        .copy(sourceKey = Some(key))
+    )
+
+  private def rejected(result: FhirMappingResult): FhirMappingResult =
+    result.copy(error = Some(FhirMappingError(FhirMappingErrorCodes.INVALID_RESOURCE, "rejected")))
+
+  "withSources" should "give a rejected result the source of its row, held by another result of the row" in {
+    import sparkSession.implicits._
+    val document = resultsOfDocument("""{"mainSource":{"doc":"d1"}}""", "key-1")
+    val single = result("""{"mainSource":{"pid":"p1"}}""", mappedResource = Some("""{"resourceType":"Patient"}"""))
+    val problems = Seq(rejected(document(1)), rejected(document(2)), rejected(single))
+
+    val withSources = SinkHandler
+      .withSources(sparkSession, (document :+ single).toDS(), problems.asJava)
+      .asScala
+      .toSeq
+
+    withSources.map(_.source) shouldBe Seq(
+      """{"mainSource":{"doc":"d1"}}""",
+      """{"mainSource":{"doc":"d1"}}""",
+      """{"mainSource":{"pid":"p1"}}"""
+    )
+    withSources.map(_.mappedFhirResource) shouldBe problems.map(_.mappedFhirResource)
+    withSources.flatMap(_.error).map(_.code).distinct shouldBe Seq(FhirMappingErrorCodes.INVALID_RESOURCE)
+  }
+
+  it should "leave the results without a source when their row is not among the results" in {
+    import sparkSession.implicits._
+    val problems = Seq(rejected(resultsOfDocument("""{"mainSource":{"doc":"d1"}}""", "key-1")(1)))
+    SinkHandler
+      .withSources(sparkSession, resultsOfDocument("other", "key-2").toDS(), problems.asJava)
+      .asScala
+      .map(_.source) shouldBe Seq("")
+  }
+
+  it should "archive once, with its content, a document whose resources the sink rejects" in {
+    import sparkSession.implicits._
+    val archivingExecution = execution.copy(saveErroneousRecords = true)
+    val archive = new File(archivingExecution.getErrorOutputDirectory("task-1", FhirMappingErrorCodes.INVALID_RESOURCE))
+    try {
+      SinkHandler.writeMappingResult(
+        sparkSession,
+        archivingExecution,
+        "task-1",
+        (resultsOfDocument("""{"mainSource":{"doc":"d1"}}""", "key-1") ++
+          resultsOfDocument("""{"mainSource":{"doc":"d2"}}""", "key-2")).toDS(),
+        new RejectingWriter
+      )
+      sparkSession.read
+        .option("header", "true")
+        .csv(new File(archive, "mainSource").getPath)
+        .collect()
+        .map(_.getAs[String]("doc"))
+        .sorted shouldBe Array("d1", "d2")
+    } finally FileUtils.deleteQuietly(archive)
   }
 }
 
