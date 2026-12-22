@@ -133,7 +133,7 @@ that the feature tables below can name the module a capability comes from.
 | `ignifyr-format-delta` | Adds Delta Lake as a *sink* format for the file sink, and contributes the Spark session-extension and catalog settings Delta needs. |
 | `ignifyr-runtime-streaming` | Runs mapping jobs as Spark structured-streaming queries: starts the queries, writes each micro-batch, and archives streamed input. |
 | `ignifyr-runtime-scheduling` | Runs cron-scheduled batch jobs and owns the scheduled-execution state and last-sync-time files. |
-| `ignifyr-server` | The Akka-HTTP REST API for managing projects, schemas, mappings, and job executions (Endpoint → Service → Repository), and the `ignifyr-server-standalone.jar` assembly. |
+| `ignifyr-server` | The Pekko HTTP REST API for managing projects, schemas, mappings, and job executions (Endpoint → Service → Repository), and the `ignifyr-server-standalone.jar` assembly. |
 | `ignifyr-server-common` | Shared web-server configuration, CORS and error-handling interceptors, the REST error taxonomy, and the `IgnifyrServerExtension` SPI. |
 | `ignifyr-redcap` | Turns a REDCap data dictionary into Ignifyr schemas — as the `extract-redcap-schemas` CLI command, as a server schema-import route, and as the `/redcap` proxy routes to the companion service. |
 | `ignifyr-observability` | Encodes structured audit log markers as Logstash JSON and ships logs to Fluentd for the EFK stack. |
@@ -334,10 +334,16 @@ spark = {
   checkpoint-dir = "checkpoint"
 }
 
-akka = {
+pekko = {
   daemonic = "on"
 }
 ```
+
+> [!IMPORTANT]
+> **Upgrading a configuration from 2.x.** Since 3.0 Ignifyr runs on [Apache Pekko](https://pekko.apache.org)
+> instead of Akka, so the `akka { }` block is now `pekko { }`, with the same content: for example
+> `akka.http.server.request-timeout` becomes `pekko.http.server.request-timeout`. The same goes for `-Dakka.*`
+> properties. Settings left under `akka` are ignored; Ignifyr logs a warning at startup when it finds any.
 
 > [!NOTE]
 > **How the `spark { }` block combines with plugin settings.** Some plugin modules need their own Spark

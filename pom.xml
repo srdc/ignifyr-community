@@ -114,7 +114,11 @@
         <spark.version>4.3.0</spark.version>
         <onfhir.version>5.0.0</onfhir.version>
         <spark-on-fhir.version>3.0.0</spark-on-fhir.version>
-        <onfhir-definitions-microservices.version>3.0.0</onfhir-definitions-microservices.version>
+        <!-- TEMPORARY, not to be merged: the unreleased onfhir-definition-microservices on Pekko (its
+             Json4sSupport marshallers and routes must be of the toolkit this build uses; 3.0.0 is built
+             on Akka). Installed locally from its build/pekko-migration branch; no snapshot repository is
+             declared here. Set this to its release on Pekko once that is on SRDC Nexus. -->
+        <onfhir-definitions-microservices.version>3.0.1-SNAPSHOT</onfhir-definitions-microservices.version>
         <json4s.version>4.0.7</json4s.version>
         <!-- Stay on 2.21: Spark 4.3's jackson-module-scala refuses jackson-databind 2.22+, and the
              Spark session then fails to start. 2.21.9 is the patched release onfhir-libs 5.0.0 uses. -->
@@ -142,13 +146,21 @@
         <slf4j.version>2.0.20</slf4j.version>
         <logback.version>1.5.38</logback.version>
         <logstash-logback-encoder.version>8.1</logstash-logback-encoder.version>
-        <typesafe.config.version>1.4.3</typesafe.config.version>
+        <!-- Not below what the libraries declare (Pekko 2.0.0: 1.4.9, onfhir-libs 5.0.0: 1.4.10): this
+             pin wins over theirs, so a lower one would downgrade Config under them. -->
+        <typesafe.config.version>1.4.10</typesafe.config.version>
         <mockito.version>1.17.30</mockito.version>
         <postgres.version>42.7.15</postgres.version>
         <h2db.version>2.2.224</h2db.version>
         <db2.version>12.1.0.0</db2.version>
         <cron4j.version>2.2.5</cron4j.version>
         <testcontainers>1.21.4</testcontainers>
+        <!-- Apache Pekko (Apache-2.0), the actor/stream/HTTP toolkit of both editions. Every Pekko core
+             module must be at the same version, and Pekko HTTP 2.0.x needs Pekko 2.0.x. -->
+        <pekko.version>2.0.0</pekko.version>
+        <pekko-http.version>2.0.1</pekko-http.version>
+        <!-- Transitional: Ignifyr itself no longer uses Akka (replaced by Pekko). These two only serve the
+             managed Akka entries below, kept until every build inheriting this pom is on Pekko. -->
         <akka.version>2.8.5</akka.version>
         <akka-http.version>10.5.3</akka-http.version>
         <reflections.version>0.10.2</reflections.version>
@@ -534,8 +546,8 @@
                 <artifactId>logstash-logback-encoder</artifactId>
                 <version>${logstash-logback-encoder.version}</version>
             </dependency>
-            <!-- slf4j-api and its bridges at one version. scala-logging and Akka bring slf4j-api 1.7, which
-                 cannot see an SLF4J 2 provider such as Logback 1.5, so logging would silently go nowhere. -->
+            <!-- slf4j-api and its bridges at one version. A dependency bringing slf4j-api 1.7 (scala-logging
+                 does) cannot see an SLF4J 2 provider such as Logback 1.5, so logging would silently go nowhere. -->
             <dependency>
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-bom</artifactId>
@@ -598,7 +610,48 @@
                 <version>${cron4j.version}</version>
             </dependency>
 
-            <!-- Akka HTTP Suite -->
+            <!-- Pekko HTTP Suite -->
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-http_${scala.binary.version}</artifactId>
+                <version>${pekko-http.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-http-core_${scala.binary.version}</artifactId>
+                <version>${pekko-http.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-http-caching_${scala.binary.version}</artifactId>
+                <version>${pekko-http.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-actor-typed_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-stream-typed_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+            </dependency>
+            <!-- Untyped actor/stream: nothing supplies these transitively (the onFHIR libraries have no
+                 actor toolkit since 4.0.0), so the modules importing them declare them directly. -->
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-actor_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-stream_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+            </dependency>
+
+            <!-- Transitional: the Akka entries Ignifyr managed before it moved to Pekko. No module of this
+                 repository depends on them; they stay only so that a build inheriting this pom and still
+                 on Akka keeps resolving. Remove them, with akka.version and akka-http.version, once none is. -->
             <dependency>
                 <groupId>com.typesafe.akka</groupId>
                 <artifactId>akka-http_${scala.binary.version}</artifactId>
@@ -624,8 +677,6 @@
                 <artifactId>akka-stream-typed_${scala.binary.version}</artifactId>
                 <version>${akka.version}</version>
             </dependency>
-            <!-- Untyped actor/stream: onfhir 3.x used to supply these transitively; since the 4.0.0
-                 libraries are Akka-free, the modules importing them declare them directly. -->
             <dependency>
                 <groupId>com.typesafe.akka</groupId>
                 <artifactId>akka-actor_${scala.binary.version}</artifactId>
@@ -698,11 +749,30 @@
                 <version>${onfhir-definitions-microservices.version}</version>
             </dependency>
 
-            <!-- Testkit for Akka Http-->
+            <!-- Testkits for Pekko, Pekko Streams and Pekko HTTP -->
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-testkit_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-stream-testkit_${scala.binary.version}</artifactId>
+                <version>${pekko.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pekko</groupId>
+                <artifactId>pekko-http-testkit_${scala.binary.version}</artifactId>
+                <version>${pekko-http.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- Transitional, as the Akka entries above -->
             <dependency>
                 <groupId>com.typesafe.akka</groupId>
                 <artifactId>akka-http-testkit_${scala.binary.version}</artifactId>
-                <version>${akka.http.version}</version>
+                <version>${akka-http.version}</version>
                 <scope>test</scope>
             </dependency>
 

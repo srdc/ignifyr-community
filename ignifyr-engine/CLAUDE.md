@@ -88,8 +88,10 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
   Only names in the `EnvironmentVariable` enumeration are substitutable, and an unset one is an error
   rather than a silent pass-through. `resolveFileContent` has a `private[ignifyr]` overload taking an
   explicit environment — the substitution seam, since `sys.env` cannot be set from inside the JVM.
-- `Execution.scala` (top level) — the Akka `ActorSystem` the registry reads root config from, and which
-  the service-provider modules use.
+- `Execution.scala` (top level) — the Pekko `ActorSystem` the registry reads root config from, and which
+  the service-provider modules use. Creating it logs a warning when the configuration still has an `akka`
+  block (`legacyAkkaSettingsWarning`, pinned by `ExecutionTest`): Ignifyr ran on Akka until 3.0, and those
+  settings are no longer read.
 - `util/` — helpers (`FileUtils`, `SparkUtil`, `CsvUtil`, …). `FhirMappingJobFormatter.formats` is the one
   json4s `Formats` every job (de)serialization uses, engine and server alike: a `ShortTypeHints` table
   (`jsonClass` = simple class name) over the engine's own job-model classes (`engineJobModelClasses`) **plus**
@@ -123,7 +125,7 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
   `SinkHandlerTest`, `EnvironmentVariableResolverTest`, `ErroneousRecordWriterTest`, `FileStreamInputArchiverTest`,
   `MappingJobLauncherSkipWriteTest`, `RunningJobRegistryTest`, `SchemaConverterTest`, `MappingTaskExecutorTest`,
   `FhirMappingJobExecutionTest`, `FhirMappingTaskTest`, `FhirMappingJobFormatterTest`, `FhirMappingUtilityTest`,
-  `SparkUtilTest`. They do **not** use
+  `SparkUtilTest`, `ExecutionTest`. They do **not** use
   `IgnifyrTestSpec`: that harness lives in `ignifyr-testkit`, and the engine must never depend on the
   testkit (reactor cycle). No Docker. Keep it that way — a new engine suite that reaches for a fixture
   folder or a connector is a sign it belongs in the module that supplies the I/O.

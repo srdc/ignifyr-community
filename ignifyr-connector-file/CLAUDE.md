@@ -89,7 +89,7 @@ from `ignifyr-testkit` (test scope).
 `CsvDeclaredStringColumnsTest` pins the csv handler's one piece of type logic: a source with a `preprocessSql` is read
 with Spark's inference, but a column the mapping's schema declares as a string is never inferred as a number (codes
 would lose their zeros); an explicit `inferSchema` option still wins either way.
-`BatchExecutionOnBatchingExecutorTest` runs a batch execution on an Akka dispatcher and asserts that callbacks queued
+`BatchExecutionOnBatchingExecutorTest` runs a batch execution on a Pekko dispatcher and asserts that callbacks queued
 behind the launch are not held until the source is read. It lives here, not in the engine, because the engine ships no
 source to read; it guards the `blocking` markers in `FhirMappingJobManager`, without which the server answers a run
 request only after the source has been read and counted.

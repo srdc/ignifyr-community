@@ -235,7 +235,8 @@ Format: `<emoji> <type>(<scope>): <subject>. <issue-ref>`
   `contexts` — there is no top-level `ignifyr.schemas`), `mapping-jobs`, `terminology-systems`,
   `archiving`, `fhir-server-writer`, `db-path`, and the commented-out `functionLibraries` block (where
   the enterprise `ignifyr-rxnorm`'s `rxn:` and `ignifyr-common`'s `cst:` FHIRPath libraries are attached by class name).
-  Plus `spark { … }` and `akka { … }`.
+  Plus `spark { … }` and `pekko { … }` (Apache Pekko; it was `akka { … }` until 3.0, and a configuration
+  that still has that block gets a startup warning from `Execution`, as its settings are no longer read).
 - `ignifyr.extensions.<id>` is the per-module SPI subtree handed to `IgnifyrExtension.initialize`. It is
   absent from the reference config by design — an extension gets an empty `Config` when its block is
   missing.

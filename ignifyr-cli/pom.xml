@@ -118,10 +118,16 @@
                                     </manifestEntries>
                                 </transformer>
 
-                                <!-- Append reference.conf to jar configurations for Akka to run -->
+                                <!-- Every Pekko jar has its own reference.conf, and its own version.conf that
+                                     the reference.conf includes: append them all, or Pekko starts with the
+                                     settings of one module only -->
                                 <transformer
                                         implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
                                     <resource>reference.conf</resource>
+                                </transformer>
+                                <transformer
+                                        implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                                    <resource>version.conf</resource>
                                 </transformer>
 
                                 <!-- Merge META-INF/services so ServiceLoader (Spark data sources AND Ignifyr

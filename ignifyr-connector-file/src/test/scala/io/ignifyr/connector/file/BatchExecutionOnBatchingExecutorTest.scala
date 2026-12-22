@@ -1,6 +1,6 @@
 package io.ignifyr.connector.file
 
-import akka.actor.ActorSystem
+import org.apache.pekko.actor.ActorSystem
 import io.ignifyr.IgnifyrTestSpec
 import io.ignifyr.engine.mapping.job.FhirMappingJobManager
 import io.ignifyr.engine.model._
@@ -15,7 +15,7 @@ import scala.concurrent.duration._
 import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 
 /**
- * A batch execution reads and counts its source on the thread that runs it. On a batching executor (an Akka
+ * A batch execution reads and counts its source on the thread that runs it. On a batching executor (a Pekko
  * dispatcher, which is what the server launches executions on) the callbacks queued behind that work on the same
  * thread wait for it, unless the work is marked as blocking. The reply to the request that launched an execution is
  * such a callback: without the marking it is sent only after the source is read, which for a big source is after the
@@ -24,7 +24,7 @@ import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 class BatchExecutionOnBatchingExecutorTest extends AnyFlatSpec with IgnifyrTestSpec with BeforeAndAfterAll {
 
   private val actorSystem: ActorSystem = ActorSystem("batch-execution-on-batching-executor-test")
-  // The Akka dispatcher batches the callbacks scheduled from one of its threads and runs them on that thread
+  // The Pekko dispatcher batches the callbacks scheduled from one of its threads and runs them on that thread
   private implicit val dispatcher: ExecutionContext = actorSystem.dispatcher
 
   override protected def afterAll(): Unit = {

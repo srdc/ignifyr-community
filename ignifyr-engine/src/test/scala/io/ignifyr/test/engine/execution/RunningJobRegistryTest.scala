@@ -1,6 +1,6 @@
 package io.ignifyr.test.engine.execution
 
-import akka.actor.ActorSystem
+import org.apache.pekko.actor.ActorSystem
 import io.ignifyr.engine.config.IgnifyrConfig
 import io.ignifyr.engine.execution.RunningJobRegistry
 import io.ignifyr.engine.model._

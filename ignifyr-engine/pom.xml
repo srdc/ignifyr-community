@@ -151,15 +151,15 @@
         </dependency>
         <!-- spark-on-fhir (FHIR-server-as-source) lives in ignifyr-connector-fhir-server -->
 
-        <!-- Akka: Execution.scala (ActorSystem) and util/CsvUtil.scala (Source/ByteString) import these
-             directly. Declared explicitly since the onFHIR 4.0.0 libraries no longer pull in Akka. -->
+        <!-- Pekko: Execution.scala (ActorSystem) and util/CsvUtil.scala (Source/ByteString) import these
+             directly. Declared explicitly, as no other dependency brings them. -->
         <dependency>
-            <groupId>com.typesafe.akka</groupId>
-            <artifactId>akka-actor_${scala.binary.version}</artifactId>
+            <groupId>org.apache.pekko</groupId>
+            <artifactId>pekko-actor_${scala.binary.version}</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.typesafe.akka</groupId>
-            <artifactId>akka-stream_${scala.binary.version}</artifactId>
+            <groupId>org.apache.pekko</groupId>
+            <artifactId>pekko-stream_${scala.binary.version}</artifactId>
         </dependency>
 
         <!-- Ignifyr dependencies -->
