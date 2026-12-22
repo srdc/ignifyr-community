@@ -146,7 +146,33 @@ class FileSourceDiscovererTest extends AnyFlatSpec with Matchers with BeforeAndA
     Files.delete(root.resolve("raw"))
   }
 
-  it should "keep to the files asked for, whatever their case or slashes, and list at most the given number" in {
+  it should "read the CSV files with the separator given, and keep it in their bindings, but a TSV file with its tab" in {
+    write("semi/patients.csv", "pid;name;code\nP-1;Doe;007\n")
+    val asked = Seq("semi/patients.csv", "labs/results.tsv")
+
+    // not guessed: without a separator the file is one column
+    table(discover(SourceDiscoveryOptions(include = asked)), "semi/patients.csv").columns.map(_.name) shouldBe
+      Seq("pid;name;code")
+
+    val discovery = discover(SourceDiscoveryOptions(include = asked, separator = Some(";")))
+    val patients = table(discovery, "semi/patients.csv")
+    patients.columns
+      .map(c => (c.name, c.`type`)) shouldBe Seq("pid" -> "string", "name" -> "string", "code" -> "string")
+    patients.binding shouldBe FileSystemSource("semi/patients.csv", "csv", options = Map("sep" -> ";"))
+    val results = table(discovery, "labs/results.tsv")
+    results.binding shouldBe FileSystemSource("labs/results.tsv", "tsv")
+    results.columns.map(_.name) shouldBe Seq("visit_id", "code", "value")
+
+    Files.delete(root.resolve("semi/patients.csv"))
+    Files.delete(root.resolve("semi"))
+  }
+
+  "A separator" should "be one character other than a quote or a line break, or \\t" in {
+    Seq(";", ",", "|", "\t", "\\t", " ").foreach(s => SourceDiscoveryOptions.validSeparator(s) shouldBe true)
+    Seq("", ";;", "\"", "\n", "\r", "ab").foreach(s => SourceDiscoveryOptions.validSeparator(s) shouldBe false)
+  }
+
+  "The file source discoverer" should "keep to the files asked for, whatever their case or slashes, and list at most the given number" in {
     discover(SourceDiscoveryOptions(include = Seq("PATIENTS.csv", "labs\\results.tsv", "missing.csv"))).tables
       .map(_.name) shouldBe Seq("labs/results.tsv", "patients.csv")
     val truncated = discover(SourceDiscoveryOptions(maxTables = 2))

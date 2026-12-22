@@ -37,15 +37,26 @@ trait SourceDiscoverer {
  * @param databaseSchemas SQL: only the tables of these database schemas, matched without regard to case; empty means
  *                        every schema but the database's system schemas
  * @param maxTables       the most tables listed; the result is marked truncated when the source has more
+ * @param separator       files: the field separator of the CSV files, given by the user (one character, or `\t` for a
+ *                        tab); it is not guessed. Written to their bindings' `sep` option, so that a mapping task reads
+ *                        them as they were discovered. Absent: a comma. TSV files keep their tab
  */
 case class SourceDiscoveryOptions(
     include: Seq[String] = Nil,
     databaseSchemas: Seq[String] = Nil,
-    maxTables: Int = SourceDiscoveryOptions.DefaultMaxTables
+    maxTables: Int = SourceDiscoveryOptions.DefaultMaxTables,
+    separator: Option[String] = None
 )
 
 object SourceDiscoveryOptions {
   val DefaultMaxTables = 1000
+
+  /**
+   * Whether a separator can be given for discovery: one character other than a quote, a line break or a carriage
+   * return, or the two characters `\t` (a tab, as a job's options write it).
+   */
+  def validSeparator(separator: String): Boolean =
+    separator == "\\t" || (separator.length == 1 && !"\"\r\n".contains(separator))
 }
 
 /**

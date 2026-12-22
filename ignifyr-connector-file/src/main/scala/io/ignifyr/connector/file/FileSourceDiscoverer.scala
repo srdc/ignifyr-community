@@ -23,6 +23,9 @@ import scala.util.control.NonFatal
  * (Parquet) or its header and first record (CSV, TSV, JSON). A file no installed handler reads, or one its handler
  * cannot describe, is listed with an `unreadable` problem and no column. Files have no keys.
  *
+ * A CSV file is read with the separator given in the options (a comma by default; it is not guessed), and its binding
+ * carries that separator as its `sep` option.
+ *
  * Only local folders are discovered; a Hadoop (`hdfs://`) data folder is refused.
  *
  * @param spark the Spark session, taken only when a format needs it (Parquet)
@@ -49,12 +52,18 @@ class FileSourceDiscoverer(spark: () => SparkSession = () => IgnifyrConfig.spark
       .filter { case (name, _) => include.isEmpty || include.contains(normalize(name)) }
       .sortBy { case (name, _) => (name.toLowerCase(Locale.ROOT), name) }
     val listed = candidates.take(options.maxTables)
-    SourceDiscovery(SourceKind, listed.map { case (name, path) => describe(name, path) }, candidates.size > listed.size)
+    SourceDiscovery(
+      SourceKind,
+      listed.map { case (name, path) => describe(name, path, options.separator) },
+      candidates.size > listed.size
+    )
   }
 
-  private def describe(name: String, path: Path): DiscoveredTable = {
+  private def describe(name: String, path: Path, separator: Option[String]): DiscoveredTable = {
     val contentType = contentTypeOf(name).get
-    val binding = FileSystemSource(path = name, contentType = contentType)
+    // the user's separator, in the binding so that the mapping task reads the file as it is described here
+    val readerOptions = separator.filter(_ => contentType == SourceContentTypes.CSV).map("sep" -> _).toMap
+    val binding = FileSystemSource(path = name, contentType = contentType, options = readerOptions)
     val described: Either[DiscoveryProblem, Seq[DiscoveredColumn]] =
       FileFormatRegistry.sourceFormats.get(contentType) match {
         case None =>
