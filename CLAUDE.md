@@ -253,13 +253,13 @@ Format: `<emoji> <type>(<scope>): <subject>. <issue-ref>`
 - **Docker Desktop** must be running for `mvn -B verify` / integration tests.
 - Upstream dependencies are all releases: onfhir-libs 5.0.0 (the `io.onfhir` libraries, also the base of
   Repofyr, formerly onFHIR) from **Maven Central**;
-  onfhir-definition-microservices 3.0.0 and spark-on-fhir 3.0.0 (`io.onfhir.spark`, a reactor since
+  onfhir-definition-microservices 4.0.0 and spark-on-fhir 3.0.0 (`io.onfhir.spark`, a reactor since
   2.0.0 — Ignifyr consumes `spark-on-fhir-connector-api`) from **SRDC Nexus releases**, the one
   `<repository>` in [pom.xml](pom.xml). No snapshot repository is declared; Ignifyr's own
   `${revision}` is the only `-SNAPSHOT` in the build.
 - **The Spark 4.3 line is one block in the root pom.** Spark 4.3.0 fixes Scala 2.13.18, json4s 4.0.7,
   Jackson 2.21.x (below 2.22: Spark's jackson-module-scala refuses newer) and antlr4-runtime 4.13.1;
-  onfhir-libs 5.0.0, spark-on-fhir 3.0.0, onfhir-definition-microservices 3.0.0 and Delta 4.5.0 are
+  onfhir-libs 5.0.0, spark-on-fhir 3.0.0, onfhir-definition-microservices 4.0.0 and Delta 4.5.0 are
   built on it. Move them together, never one alone, and never to json4s 4.1+ (`io.github.json4s`).
   Logging is SLF4J 2 with Logback as the only provider: Spark's `log4j-slf4j2-impl` is excluded from
   `spark-core` and `spark-sql`.
