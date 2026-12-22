@@ -106,7 +106,7 @@
         <!--
           The Apache Spark 4.3 line. Spark decides the versions in this block, so do not move one of
           them without the others: onfhir-libs 5.0.0, spark-on-fhir 3.0.0 and
-          onfhir-definition-microservices 3.0.0 are all built on Spark 4.3, Scala 2.13.18, Java 21
+          onfhir-definition-microservices 4.0.0 are all built on Spark 4.3, Scala 2.13.18, Java 21
           and json4s 4.0.7. json4s 4.0 moved the AST types out of org.json4s.JsonAST, so code built
           on 3.7 does not link against it. Never take json4s 4.1+ either: it moved to the
           io.github.json4s group, so both copies would land on the classpath.
@@ -114,11 +114,9 @@
         <spark.version>4.3.0</spark.version>
         <onfhir.version>5.0.0</onfhir.version>
         <spark-on-fhir.version>3.0.0</spark-on-fhir.version>
-        <!-- TEMPORARY, not to be merged: the unreleased onfhir-definition-microservices on Pekko (its
-             Json4sSupport marshallers and routes must be of the toolkit this build uses; 3.0.0 is built
-             on Akka). Installed locally from its build/pekko-migration branch; no snapshot repository is
-             declared here. Set this to its release on Pekko once that is on SRDC Nexus. -->
-        <onfhir-definitions-microservices.version>3.0.1-SNAPSHOT</onfhir-definitions-microservices.version>
+        <!-- 4.0.0 is the first release on Pekko: its Json4sSupport marshallers and routes are of the
+             toolkit this build uses, so it moves with pekko.version (3.0.0 was built on Akka). -->
+        <onfhir-definitions-microservices.version>4.0.0</onfhir-definitions-microservices.version>
         <json4s.version>4.0.7</json4s.version>
         <!-- Stay on 2.21: Spark 4.3's jackson-module-scala refuses jackson-databind 2.22+, and the
              Spark session then fails to start. 2.21.9 is the patched release onfhir-libs 5.0.0 uses. -->
