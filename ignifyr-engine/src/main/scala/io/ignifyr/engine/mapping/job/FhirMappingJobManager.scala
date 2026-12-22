@@ -398,7 +398,7 @@ class FhirMappingJobManager(
     )
     // Reading (the schema inference of a file is a Spark job of its own) and counting the source take as long as the
     // source is big, and they run on the thread that executes this method. They are marked as blocking so that a
-    // batching executor (e.g. an Akka dispatcher) hands the callbacks queued behind this one to other threads instead
+    // batching executor (e.g. a Pekko dispatcher) hands the callbacks queued behind this one to other threads instead
     // of keeping them waiting; the reply to the request that launched the execution is such a callback.
     val (fhirMapping, mds, df) = blocking {
       readJoinSourceData(mappingTask, sourceSettings, timeRange, jobId = Some(mappingJobExecution.jobId))
