@@ -2,7 +2,12 @@ package io.ignifyr.connector.file
 
 import io.ignifyr.connector.file.format.{FileDescribeContext, FileFormatRegistry}
 import io.ignifyr.engine.config.IgnifyrConfig
-import io.ignifyr.engine.model.{FileSystemSource, FileSystemSourceSettings, MappingJobSourceSettings, SourceContentTypes}
+import io.ignifyr.engine.model.{
+  FileSystemSource,
+  FileSystemSourceSettings,
+  MappingJobSourceSettings,
+  SourceContentTypes
+}
 import io.ignifyr.engine.spi._
 import io.ignifyr.engine.util.FileUtils
 import org.apache.spark.sql.SparkSession
@@ -73,7 +78,12 @@ class FileSourceDiscoverer(spark: () => SparkSession = () => IgnifyrConfig.spark
           catch {
             // not the message: it can quote the file
             case NonFatal(e) =>
-              Left(DiscoveryProblem(DiscoveryProblem.Malformed, s"The file could not be read (${e.getClass.getSimpleName})"))
+              Left(
+                DiscoveryProblem(
+                  DiscoveryProblem.Malformed,
+                  s"The file could not be read (${e.getClass.getSimpleName})"
+                )
+              )
           }
       }
     DiscoveredTable(

@@ -27,7 +27,8 @@ class FhirRepositoryWriterClientLeakTest extends AnyFlatSpec with Matchers {
     val spark = IgnifyrConfig.sparkSession
     val results = FhirMappingResultFixtures.sampleFhirMappingResults(spark)
     val sample = results.collect().toSeq
-    val partitioned = spark.createDataset(Seq.fill(NumPartitions)(sample).flatten)(results.encoder)
+    val partitioned = spark
+      .createDataset(Seq.fill(NumPartitions)(sample).flatten)(results.encoder)
       .repartition(NumPartitions)
     val problems = spark.sparkContext.collectionAccumulator[FhirMappingResult]("fhirWriterProblems")
     val writer = new FhirRepositoryWriter(FhirRepositorySinkSettings(fhirRepoUrl = unreachableFhirRepoUrl))

@@ -188,8 +188,7 @@ class SchemaConverter(majorFhirVersion: String) {
             Seq(
               DataTypeWithProfiles(
                 dataType = FHIR_DATA_TYPES.DATETIME,
-                profiles =
-                  Some(Seq(s"$FHIR_ROOT_URL_FOR_DEFINITIONS/StructureDefinition/${FHIR_DATA_TYPES.DATETIME}"))
+                profiles = Some(Seq(s"$FHIR_ROOT_URL_FOR_DEFINITIONS/StructureDefinition/${FHIR_DATA_TYPES.DATETIME}"))
               )
             )
           )
@@ -235,8 +234,7 @@ class SchemaConverter(majorFhirVersion: String) {
             Seq(
               DataTypeWithProfiles(
                 dataType = FHIR_DATA_TYPES.DATETIME,
-                profiles =
-                  Some(Seq(s"$FHIR_ROOT_URL_FOR_DEFINITIONS/StructureDefinition/${FHIR_DATA_TYPES.DATETIME}"))
+                profiles = Some(Seq(s"$FHIR_ROOT_URL_FOR_DEFINITIONS/StructureDefinition/${FHIR_DATA_TYPES.DATETIME}"))
               )
             )
           )
