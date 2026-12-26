@@ -157,10 +157,6 @@
              module must be at the same version, and Pekko HTTP 2.0.x needs Pekko 2.0.x. -->
         <pekko.version>2.0.0</pekko.version>
         <pekko-http.version>2.0.1</pekko-http.version>
-        <!-- Transitional: Ignifyr itself no longer uses Akka (replaced by Pekko). These two only serve the
-             managed Akka entries below, kept until every build inheriting this pom is on Pekko. -->
-        <akka.version>2.8.5</akka.version>
-        <akka-http.version>10.5.3</akka-http.version>
         <reflections.version>0.10.2</reflections.version>
         <opencsv.version>5.8</opencsv.version>
     </properties>
@@ -647,45 +643,6 @@
                 <version>${pekko.version}</version>
             </dependency>
 
-            <!-- Transitional: the Akka entries Ignifyr managed before it moved to Pekko. No module of this
-                 repository depends on them; they stay only so that a build inheriting this pom and still
-                 on Akka keeps resolving. Remove them, with akka.version and akka-http.version, once none is. -->
-            <dependency>
-                <groupId>com.typesafe.akka</groupId>
-                <artifactId>akka-http_${scala.binary.version}</artifactId>
-                <version>${akka-http.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.typesafe.akka</groupId>
-                <artifactId>akka-http-core_${scala.binary.version}</artifactId>
-                <version>${akka-http.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.typesafe.akka</groupId>
-                <artifactId>akka-http-caching_${scala.binary.version}</artifactId>
-                <version>${akka-http.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.typesafe.akka</groupId>
-                <artifactId>akka-actor-typed_${scala.binary.version}</artifactId>
-                <version>${akka.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.typesafe.akka</groupId>
-                <artifactId>akka-stream-typed_${scala.binary.version}</artifactId>
-                <version>${akka.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.typesafe.akka</groupId>
-                <artifactId>akka-actor_${scala.binary.version}</artifactId>
-                <version>${akka.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.typesafe.akka</groupId>
-                <artifactId>akka-stream_${scala.binary.version}</artifactId>
-                <version>${akka.version}</version>
-            </dependency>
-
             <!-- Ignifyr Dependencies. Pinned at ${revision}, not ${project.version}: an inheriting child
                  (the enterprise root pom) would re-interpolate ${project.version} to its OWN version,
                  while flatten bakes ${revision} into this pom's literal version on install/deploy. -->
@@ -764,13 +721,6 @@
                 <groupId>org.apache.pekko</groupId>
                 <artifactId>pekko-http-testkit_${scala.binary.version}</artifactId>
                 <version>${pekko-http.version}</version>
-                <scope>test</scope>
-            </dependency>
-            <!-- Transitional, as the Akka entries above -->
-            <dependency>
-                <groupId>com.typesafe.akka</groupId>
-                <artifactId>akka-http-testkit_${scala.binary.version}</artifactId>
-                <version>${akka-http.version}</version>
                 <scope>test</scope>
             </dependency>
 
