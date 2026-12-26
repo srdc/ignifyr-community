@@ -37,10 +37,11 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
   separator and `spark.sql.catalog.spark_catalog` is a scalar, so both are deliberately excluded.
 - `spi/` — the ServiceLoader extension SPI: `IgnifyrExtension` (one per module; contributes source
   connectors, sinks, terminology/identity services, CLI commands, source-failure descriptors, schema
-  inferrers, streaming/scheduling capabilities, `sparkConfContributions`, `extraCapabilities`, and its own
+  inferrers, source discoverers, streaming/scheduling capabilities, `sparkConfContributions`, `extraCapabilities`, and its own
   job-model classes and json4s serializers — `jobModelClasses`/`jobSerializers`, see `util/` below),
   `ExtensionRegistry`, the provider traits — `SourceConnector`, `SinkProvider`, `CliCommandProvider`,
-  `SourceSchemaInferrer`, `SourceFailureDescriptor`, `StreamingExecutionProvider`, `SchedulerProvider`,
+  `SourceSchemaInferrer`, `SourceDiscoverer` (tables, columns and keys of a source from its own catalogue, never
+  its rows; `connector-sql` implements it with JDBC `DatabaseMetaData`), `SourceFailureDescriptor`, `StreamingExecutionProvider`, `SchedulerProvider`,
   `MappingTaskPipeline`, and `TerminologyServiceProvider`/`IdentityServiceProvider` (both in
   `IntegratedServiceProviders.scala`) — plus `ExtensionHints` (error-message module coordinates) and
   `core/CoreExtension`. **`CoreExtension` registers only the built-in CLI commands and the
@@ -87,8 +88,10 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
   Only names in the `EnvironmentVariable` enumeration are substitutable, and an unset one is an error
   rather than a silent pass-through. `resolveFileContent` has a `private[ignifyr]` overload taking an
   explicit environment — the substitution seam, since `sys.env` cannot be set from inside the JVM.
-- `Execution.scala` (top level) — the Akka `ActorSystem` the registry reads root config from, and which
-  the service-provider modules use.
+- `Execution.scala` (top level) — the Pekko `ActorSystem` the registry reads root config from, and which
+  the service-provider modules use. Creating it logs a warning when the configuration still has an `akka`
+  block (`legacyAkkaSettingsWarning`, pinned by `ExecutionTest`): Ignifyr ran on Akka until 3.0, and those
+  settings are no longer read.
 - `util/` — helpers (`FileUtils`, `SparkUtil`, `CsvUtil`, …). `FhirMappingJobFormatter.formats` is the one
   json4s `Formats` every job (de)serialization uses, engine and server alike: a `ShortTypeHints` table
   (`jsonClass` = simple class name) over the engine's own job-model classes (`engineJobModelClasses`) **plus**
@@ -122,16 +125,19 @@ resources. Usable as a library or as the standalone CLI/batch tool. Package root
   `SinkHandlerTest`, `EnvironmentVariableResolverTest`, `ErroneousRecordWriterTest`, `FileStreamInputArchiverTest`,
   `MappingJobLauncherSkipWriteTest`, `RunningJobRegistryTest`, `SchemaConverterTest`, `MappingTaskExecutorTest`,
   `FhirMappingJobExecutionTest`, `FhirMappingTaskTest`, `FhirMappingJobFormatterTest`, `FhirMappingUtilityTest`,
-  `SparkUtilTest`. They do **not** use
+  `SparkUtilTest`, `ExecutionTest`. They do **not** use
   `IgnifyrTestSpec`: that harness lives in `ignifyr-testkit`, and the engine must never depend on the
   testkit (reactor cycle). No Docker. Keep it that way — a new engine suite that reaches for a fixture
   folder or a connector is a sign it belongs in the module that supplies the I/O.
 - Two contracts in there are worth knowing before you touch the code they cover:
   `RunningJobRegistryTest` asserts that the future `registerBatchJob` returns completes **only after**
   input archiving has run (no sleep in the assertion — awaiting that future *is* the guarantee the
-  one-shot CLI relies on before `System.exit(0)`), and `SchemaConverterTest` deliberately covers only the
-  Spark→FHIR direction: `convertSchema` needs the base FHIR config of onfhir-libs (`BaseFhirConfig`) initialized, so it is exercised by
-  the server's long-tier `SchemaEndpointTest` instead.
+  one-shot CLI relies on before `System.exit(0)`), and `SchemaConverterTest` covers the Spark→FHIR
+  table and `convertSchema` for a self-contained logical schema under **both** `R4Parser` and `R5Parser`
+  (parsing a differential needs no `BaseFhirConfig`). The `R5` case must use `R5Parser` (it was `R4Parser`
+  until 2026-12-18): the two share the parsing code and differ only in the type sets that resolve
+  `fixed[x]`/`pattern[x]`. Schema handling that needs the base FHIR config is exercised by the server's
+  long-tier `SchemaEndpointTest`.
 - The engine has **no long-tier suites of its own** — there is no `io.ignifyr.integrationtest` source
   folder here (the pom's `integration-test` execution simply finds nothing). The suites that exercise the
   engine end-to-end live in the modules that supply the I/O: `ignifyr-connector-file`

@@ -1,4 +1,4 @@
-FROM eclipse-temurin:11-jre
+FROM eclipse-temurin:21-jre
 
 ENV IGNIFYR_HOME /usr/local/ignifyr
 RUN mkdir -p "$IGNIFYR_HOME"

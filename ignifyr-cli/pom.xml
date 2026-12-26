@@ -43,6 +43,11 @@
             <groupId>io.ignifyr</groupId>
             <artifactId>ignifyr-connector-file_2.13</artifactId>
         </dependency>
+        <!-- Community HL7 CDA source format (content type cda), plugged into the file connector -->
+        <dependency>
+            <groupId>io.ignifyr</groupId>
+            <artifactId>ignifyr-format-cda_2.13</artifactId>
+        </dependency>
         <!-- Community FHIR-repository sink (the flagship output) + its FHIR-server-backed
              terminology/identity service providers -->
         <dependency>
@@ -103,16 +108,26 @@
                             <createDependencyReducedPom>false</createDependencyReducedPom>
                             <finalName>ignifyr-engine-standalone</finalName>
                             <transformers>
-                                <!-- add Main-Class to manifest file -->
+                                <!-- add Main-Class to manifest file, and the package opens Spark needs on
+                                     Java 17+, so that `java -jar` runs without add-opens flags -->
                                 <transformer
                                         implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <mainClass>io.ignifyr.engine.Boot</mainClass>
+                                    <manifestEntries>
+                                        <Add-Opens>${spark.manifest.add-opens}</Add-Opens>
+                                    </manifestEntries>
                                 </transformer>
 
-                                <!-- Append reference.conf to jar configurations for Akka to run -->
+                                <!-- Every Pekko jar has its own reference.conf, and its own version.conf that
+                                     the reference.conf includes: append them all, or Pekko starts with the
+                                     settings of one module only -->
                                 <transformer
                                         implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
                                     <resource>reference.conf</resource>
+                                </transformer>
+                                <transformer
+                                        implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                                    <resource>version.conf</resource>
                                 </transformer>
 
                                 <!-- Merge META-INF/services so ServiceLoader (Spark data sources AND Ignifyr

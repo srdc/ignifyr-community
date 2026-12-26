@@ -6,7 +6,7 @@ Ignifyr (formerly **toFHIR**) is a FHIR-first ETL engine: it reads legacy health
 CLI/batch tool. The REST server, streaming, scheduling and the advanced connectors are the private
 Enterprise Edition (see [Modules](#modules)).
 
-**Stack:** Scala 2.13.16 · JDK 11 · Apache Spark 3.5.4 · Typesafe Config (HOCON) · Maven
+**Stack:** Scala 2.13.18 · JDK 21 · Apache Spark 4.3.0 · Typesafe Config (HOCON) · Maven
 (multi-module). License Apache-2.0. Maintained by SRDC, commercially supported by Pontegra.
 
 > Deep usage & configuration docs: [README.md](README.md). Cutting a release:
@@ -37,7 +37,7 @@ code changes.**
 Every plugin module plugs in through the `IgnifyrExtension` ServiceLoader SPI
 (`io.ignifyr.engine.spi`) — one implementation and one `META-INF/services` entry per jar. Its full
 contribution surface is `sourceConnectors`, `sinkProviders`, `terminologyServiceProviders`,
-`identityServiceProviders`, `cliCommands`, `sourceFailureDescriptors`, `schemaInferrers`,
+`identityServiceProviders`, `cliCommands`, `sourceFailureDescriptors`, `schemaInferrers`, `sourceDiscoverers`,
 `streamingProvider`, `schedulerProvider`, `lookupObservers`, `sparkConfContributions`, `extraCapabilities`, plus
 `initialize(config)` (scoped to `ignifyr.extensions.<id>`; it must **not** touch
 `IgnifyrConfig.sparkSession` — registry load runs while the session is being built). The engine's
@@ -88,6 +88,7 @@ Artifact naming: everything is `ignifyr-*_2.13` **except** `ignifyr-common` (and
 | [`ignifyr-common`](ignifyr-common/CLAUDE.md) | Spark-free helper layer: version reader, `onfhir-definition-commons` schema→StructureDefinition conversion, exception flattening, the `cst:` FHIRPath library. No model classes |
 | `ignifyr-connector-sql` | SQL/JDBC source connector (ships the PostgreSQL driver) + the JDBC-metadata schema inferrer |
 | [`ignifyr-connector-file`](ignifyr-connector-file/CLAUDE.md) | File-system source; owns a pluggable source-format sub-SPI (`FileSourceFormat`, its own `FileFormatRegistry`/ServiceLoader) shipping csv/tsv/parquet; also the `InlineSource` (data given within the job, read with the same formats) |
+| `ignifyr-format-cda` | HL7 CDA R2 (C-CDA) source format, content type `cda`, plugged into `connector-file`'s sub-SPI: one row per document, its XML converted to JSON FHIRPath navigates. Design and conversion rules: [docs/cda-design.md](docs/cda-design.md) |
 | [`ignifyr-sink-fhir`](ignifyr-sink-fhir/CLAUDE.md) | FHIR-repository sink writer (the flagship output) + the FHIR-server-backed terminology/identity service providers |
 | [`ignifyr-sink-file`](ignifyr-sink-file/CLAUDE.md) | File-system sink; owns the pluggable sink-format sub-SPI (`FileSinkFormat`, its own `FileSinkFormatRegistry`/ServiceLoader) shipping ndjson/csv/parquet |
 | [`ignifyr-cli`](ignifyr-cli/CLAUDE.md) | Community standalone fat-jar assembly (Main-Class `io.ignifyr.engine.Boot`); no source of its own |
@@ -108,7 +109,8 @@ for changes here:
 
 Modules linked above have their own `CLAUDE.md`; `connector-sql` is deliberately without one — its
 rationale is in its pom's header comment. One caveat worth stating: its inferrer returns `None` for a
-`preprocessSql` source so the engine falls back to Spark-read inference.
+`preprocessSql` source so the engine falls back to Spark-read inference. `format-cda` has none either: its
+design and conversion rules are in [docs/cda-design.md](docs/cda-design.md).
 
 ## Build / test / run
 
@@ -191,10 +193,15 @@ re-deriving the commands, and keep it as the single source of truth if you chang
   executions disagree. So put a new Testcontainers suite in `io.ignifyr.integrationtest` — anywhere else
   and CI rejects it rather than quietly slowing everyone's `mvn test`.
 - Integration tests need Docker; treat live-network failures as environment issues, not regressions.
-- The root pom's scalatest `argLine` adds the Spark `--add-opens` module flags (with
-  `-XX:+IgnoreUnrecognizedVMOptions`, so it stays valid on the JDK 11 target). That is what keeps
-  Spark-backed suites from aborting on JDK 17+ with `cannot access class sun.nio.ch.DirectBuffer` —
-  don't drop it. **Build and test on JDK 11** regardless; that is what CI uses.
+- The root pom's scalatest `argLine` adds the Spark `--add-opens` module flags (Spark 4.3.0's own
+  `JavaModuleOptions` list). That is what keeps Spark-backed suites from aborting with `cannot access
+  class sun.nio.ch.DirectBuffer` — don't drop it. The fat jars carry the same opens as an `Add-Opens`
+  manifest entry (`spark.manifest.add-opens` in the root pom), so `java -jar` needs no flags.
+  **Build and test on JDK 21**; that is what CI uses.
+- **Windows, JDK 21:** suites that open an HTTP client or a Spark context fail with `Unable to establish
+  loopback connection` when the JDK cannot create its unix-domain socket in the default temp folder.
+  Set `JDK_JAVA_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\tmp` (an existing short path) for the Maven run.
+  It is an environment issue, not a regression.
 
 ## Commit & PR conventions (SRDC semantic commits)
 
@@ -228,7 +235,8 @@ Format: `<emoji> <type>(<scope>): <subject>. <issue-ref>`
   `contexts` — there is no top-level `ignifyr.schemas`), `mapping-jobs`, `terminology-systems`,
   `archiving`, `fhir-server-writer`, `db-path`, and the commented-out `functionLibraries` block (where
   the enterprise `ignifyr-rxnorm`'s `rxn:` and `ignifyr-common`'s `cst:` FHIRPath libraries are attached by class name).
-  Plus `spark { … }` and `akka { … }`.
+  Plus `spark { … }` and `pekko { … }` (Apache Pekko; it was `akka { … }` until 3.0, and a configuration
+  that still has that block gets a startup warning from `Execution`, as its settings are no longer read).
 - `ignifyr.extensions.<id>` is the per-module SPI subtree handed to `IgnifyrExtension.initialize`. It is
   absent from the reference config by design — an extension gets an empty `Config` when its block is
   missing.
@@ -243,9 +251,15 @@ Format: `<emoji> <type>(<scope>): <subject>. <issue-ref>`
 
 - Primary development is on **Windows / PowerShell**; all Maven commands above are cross-platform.
 - **Docker Desktop** must be running for `mvn -B verify` / integration tests.
-- Upstream dependencies are all releases: onfhir-libs 4.0.1 (the `io.onfhir` libraries, also the base of
+- Upstream dependencies are all releases: onfhir-libs 5.0.0 (the `io.onfhir` libraries, also the base of
   Repofyr, formerly onFHIR) from **Maven Central**;
-  onfhir-definition-microservices 2.0.0 and spark-on-fhir 2.0.0 (`io.onfhir.spark`, a reactor since
+  onfhir-definition-microservices 4.0.0 and spark-on-fhir 3.0.0 (`io.onfhir.spark`, a reactor since
   2.0.0 — Ignifyr consumes `spark-on-fhir-connector-api`) from **SRDC Nexus releases**, the one
   `<repository>` in [pom.xml](pom.xml). No snapshot repository is declared; Ignifyr's own
   `${revision}` is the only `-SNAPSHOT` in the build.
+- **The Spark 4.3 line is one block in the root pom.** Spark 4.3.0 fixes Scala 2.13.18, json4s 4.0.7,
+  Jackson 2.21.x (below 2.22: Spark's jackson-module-scala refuses newer) and antlr4-runtime 4.13.1;
+  onfhir-libs 5.0.0, spark-on-fhir 3.0.0, onfhir-definition-microservices 4.0.0 and Delta 4.5.0 are
+  built on it. Move them together, never one alone, and never to json4s 4.1+ (`io.github.json4s`).
+  Logging is SLF4J 2 with Logback as the only provider: Spark's `log4j-slf4j2-impl` is excluded from
+  `spark-core` and `spark-sql`.

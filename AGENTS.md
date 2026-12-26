@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Ignifyr (formerly **toFHIR**) — a FHIR-first ETL engine. Scala 2.13 · JDK 11 · Spark · Akka-HTTP ·
+Ignifyr (formerly **toFHIR**) — a FHIR-first ETL engine. Scala 2.13 · JDK 21 · Spark 4.3 · Pekko HTTP ·
 Maven multi-module.
 
 Full agent/contributor guidance lives in **[CLAUDE.md](CLAUDE.md)** (root) and per-module `CLAUDE.md`

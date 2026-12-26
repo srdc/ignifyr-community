@@ -16,15 +16,16 @@ import java.nio.file.Files
  * Community-edition separation guard.
  *
  * This module (`ignifyr-cli`) has exactly the community distribution on its classpath — the engine
- * plus `connector-sql`, `connector-file`, `sink-fhir` and `sink-file`, and none of the enterprise
- * plugins. So the `ExtensionRegistry` and the file-format sub-registries observed here are exactly
- * what the shipped `ignifyr-engine-standalone.jar` discovers via ServiceLoader. The tests assert the
- * exact community set at each registration point, including the source/sink format sub-registries
- * (where `format-json`/`format-delta` plug in without a top-level `IgnifyrExtension`).
+ * plus `connector-sql`, `connector-file`, `format-cda`, `sink-fhir` and `sink-file`, and none of the
+ * enterprise plugins. So the `ExtensionRegistry` and the file-format sub-registries observed here are
+ * exactly what the shipped `ignifyr-engine-standalone.jar` discovers via ServiceLoader. The tests
+ * assert the exact community set at each registration point, including the source/sink format
+ * sub-registries (where `format-cda`, `format-json` and `format-delta` plug in without a top-level
+ * `IgnifyrExtension`).
  */
 class CommunityEditionSeparationSpec extends AnyFlatSpec with Matchers {
 
-  behavior of "The community edition classpath (engine + connector-sql + connector-file + sink-fhir + sink-file)"
+  behavior of "The community edition classpath (engine + connector-sql + connector-file + format-cda + sink-fhir + sink-file)"
 
   it should "register exactly the community extension set" in {
     ExtensionRegistry.extensions.map(_.id).toSet shouldBe
@@ -37,7 +38,7 @@ class CommunityEditionSeparationSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "discover exactly the community file formats (source + sink sub-SPIs)" in {
-    FileFormatRegistry.sourceFormats.keySet shouldBe Set("csv", "tsv", "parquet")
+    FileFormatRegistry.sourceFormats.keySet shouldBe Set("csv", "tsv", "parquet", "cda")
     FileSinkFormatRegistry.sinkFormats.keySet shouldBe Set("ndjson", "csv", "parquet")
   }
 

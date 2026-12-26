@@ -18,7 +18,8 @@ ServiceLoader (`FileFormatRegistry`) to discover source formats keyed by content
 never resolves a format handler** — only this connector dispatches on source `contentType`. So
 adding a format is a pure module move: the enterprise `ignifyr-format-json` (JSON/NDJSON source)
 plugs in via its own `META-INF/services` file with zero changes here. The reader stays
-format-agnostic. (The sink-format twin — `FileSinkFormat`/`FileSinkFormatRegistry` — lives in
+format-agnostic. The community `ignifyr-format-cda` (HL7 CDA, content type `cda`) plugs in the same way.
+(The sink-format twin — `FileSinkFormat`/`FileSinkFormatRegistry` — lives in
 `ignifyr-sink-file`.)
 
 Two qualifications, so you don't over-trust the seam: the engine *does* name file formats — its
@@ -38,9 +39,12 @@ splits the content into records at line breaks outside quoted values and hands S
 value may span lines as in a file.
 
 ## Layout (`src/main/scala/io/ignifyr/connector/file/`)
-- top level — `FileConnectorExtension` (the `IgnifyrExtension` impl), `FileDataSourceReader` (source).
+- top level — `FileConnectorExtension` (the `IgnifyrExtension` impl), `FileDataSourceReader` (source),
+  `FileSourceDiscoverer` (the engine's `SourceDiscoverer` for file sources, see below).
 - `inline/` — `InlineSource`/`InlineSourceSettings` (job models) and `InlineDataSourceReader`.
-- `format/` — the sub-SPI + plumbing: `FileSourceFormat` (+ `FileSourceReadContext`, `InlineSourceReadContext`) trait;
+- `format/` — the sub-SPI + plumbing: `FileSourceFormat` (+ `FileSourceReadContext`, `InlineSourceReadContext`,
+  `FileDescribeContext`) trait; `FileDescription` (sampled/Spark type mapping and the CSV record reader for
+  `describe`);
   `FileFormatRegistry` (the connector-local ServiceLoader registry); `FileFormatHints` +
   `MissingFileFormatException` (install-hint UX).
 - `format/source/` — community source handlers: `CsvSourceFormat` (csv **and** tsv, plus zip via
@@ -60,12 +64,20 @@ value may span lines as in a file.
   `extraCapabilities` surfaces the installed source-format keys to the `list-plugins` command (the
   engine can't introspect the sub-registry itself).
 
+## Source discovery
+`FileSourceDiscoverer` lists the data folder's `csv`/`tsv`/`json`/`ndjson`/`parquet` files (a folder named with
+such an extension, as Spark writes Parquet, is one table; `.`/`_` entries are skipped; local folders only, `hdfs://`
+is refused) and asks each file's format handler to `describe` it. `describe` is a defaulted method of the sub-SPI:
+CSV/TSV read the header and the first record only (types sampled from that record, never returned), Parquet its
+footer schema through Spark; a format that does not override it (or a content type no installed module reads) leaves
+the file listed as `unreadable` (`unsupported`), so the enterprise `ignifyr-format-json` adds JSON by overriding it.
+
 ## Tests
 Tier-split (surefire disabled). **Short** (`wildcardSuites=io.ignifyr.connector.file`, no Docker):
 `FileDataSourceReaderTest`, `FileDataSourceReaderOptionsTest`, `CsvDeclaredStringColumnsTest`,
 `InlineDataSourceReaderTest` (inline data: registration, job JSON, schema typing, quoted multi-line values, required
 columns, refusal of binary/uninstalled formats),
-`BatchExecutionOnBatchingExecutorTest`, `FileConnectorExtensionSpec` (discovery,
+`BatchExecutionOnBatchingExecutorTest`, `FileSourceDiscovererTest`, `FileConnectorExtensionSpec` (discovery,
 `extraCapabilities`, the missing-format install-hint UX, **and** the duplicate-content-type guard — the
 latter asserted on `FileFormatRegistry.indexUnique`, which is `private[file]` for exactly that reason,
 since ServiceLoader input can't be staged on the test classpath). **Long**
@@ -77,7 +89,7 @@ from `ignifyr-testkit` (test scope).
 `CsvDeclaredStringColumnsTest` pins the csv handler's one piece of type logic: a source with a `preprocessSql` is read
 with Spark's inference, but a column the mapping's schema declares as a string is never inferred as a number (codes
 would lose their zeros); an explicit `inferSchema` option still wins either way.
-`BatchExecutionOnBatchingExecutorTest` runs a batch execution on an Akka dispatcher and asserts that callbacks queued
+`BatchExecutionOnBatchingExecutorTest` runs a batch execution on a Pekko dispatcher and asserts that callbacks queued
 behind the launch are not held until the source is read. It lives here, not in the engine, because the engine ships no
 source to read; it guards the `blocking` markers in `FhirMappingJobManager`, without which the server answers a run
 request only after the source has been read and counted.

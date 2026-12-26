@@ -97,6 +97,7 @@ else plugs into). Where a module exists mainly for structural regularity, the ta
 |---|---|---|---|
 | `ignifyr-connector-sql` | Community | Reads RDBMS tables/queries through Spark JDBC, and infers schemas from JDBC metadata for the server's schema-import flow. | Dependency isolation: JDBC drivers live here, not in the engine, so the driver set is a per-deployment choice. It ships PostgreSQL only — the enforcer bans the DB2 JCC driver from community modules, so proprietary drivers are added on the deployment classpath instead of bundled. |
 | `ignifyr-connector-file` | Community | Reads the file system (local or `hdfs://`), handling path resolution, zip archives, streaming directories, and the `distinct` option. Owns the `FileSourceFormat` sub-SPI, shipping csv/tsv/parquet. | Seam anchoring. It carries no third-party dependency of its own — it exists so the engine ships no concrete reader, and so *file formats* are pluggable: because this module owns the format registry, adding JSON reading is a one-folder move with no change here or in the engine. |
+| `ignifyr-format-cda` | Community | Reads HL7 CDA R2 documents (C-CDA) through the `FileSourceFormat` sub-SPI, content type `cda`: one row per document, converted so that FHIRPath navigates it. | A format plug-in like the enterprise JSON one; its design and conversion rules are in [docs/cda-design.md](docs/cda-design.md). No third-party dependency (the JDK's XML parser). |
 
 #### Sinks — `ignifyr-sink-*` writes data **out**
 
@@ -132,7 +133,7 @@ that the feature tables below can name the module a capability comes from.
 | `ignifyr-format-delta` | Adds Delta Lake as a *sink* format for the file sink, and contributes the Spark session-extension and catalog settings Delta needs. |
 | `ignifyr-runtime-streaming` | Runs mapping jobs as Spark structured-streaming queries: starts the queries, writes each micro-batch, and archives streamed input. |
 | `ignifyr-runtime-scheduling` | Runs cron-scheduled batch jobs and owns the scheduled-execution state and last-sync-time files. |
-| `ignifyr-server` | The Akka-HTTP REST API for managing projects, schemas, mappings, and job executions (Endpoint → Service → Repository), and the `ignifyr-server-standalone.jar` assembly. |
+| `ignifyr-server` | The Pekko HTTP REST API for managing projects, schemas, mappings, and job executions (Endpoint → Service → Repository), and the `ignifyr-server-standalone.jar` assembly. |
 | `ignifyr-server-common` | Shared web-server configuration, CORS and error-handling interceptors, the REST error taxonomy, and the `IgnifyrServerExtension` SPI. |
 | `ignifyr-redcap` | Turns a REDCap data dictionary into Ignifyr schemas — as the `extract-redcap-schemas` CLI command, as a server schema-import route, and as the `/redcap` proxy routes to the companion service. |
 | `ignifyr-observability` | Encodes structured audit log markers as Logstash JSON and ships logs to Fluentd for the EFK stack. |
@@ -149,9 +150,19 @@ tiers and the checks that keep the edition boundary honest — is in
 ## Requirements
 To run Ignifyr, you need:
 
-* Java 11.0.2
-* Scala 2.13
+* Java 21 or newer
+* Scala 2.13 (built with 2.13.18)
+* Apache Spark 4.3 when you run on your own Spark cluster rather than the embedded local Spark
 * An HL7 FHIR repository if you would like to persist the created resources (e.g., [Repofyr](https://repofyr.io))
+
+> [!IMPORTANT]
+> **Upgrading from 2.x to 3.0.** Ignifyr 3.0 moves from Apache Spark 3.5 and Java 11 to Spark 4.3 and
+> Java 21. The fat jars carry the Java module opens Spark needs, so `java -jar` works as before, but on a
+> Java older than 21 they do not start. Spark 4 turns on ANSI SQL mode by default: in a source's
+> `preprocessSql` (and any other Spark SQL you write), an invalid cast, an unparseable date or a division
+> by zero now fails the job instead of returning `null`. Use `try_cast`, `try_to_date`, `try_divide` and
+> the like where data may be dirty, or set `spark.sql.ansi.enabled = false` in the `spark { }` block to
+> get the Spark 3.5 behaviour back.
 
 ## Supported Data Sources
 
@@ -161,8 +172,9 @@ brackets):
 | Data source | Formats / notes | Module | Edition |
 |---|---|---|---|
 | File System | CSV, TSV, Parquet — plus zip archives, and `hdfs://` paths | `ignifyr-connector-file` | Community |
+| File System | HL7 CDA R2 documents (C-CDA), content type `cda`: one document per row; a file, a folder or a zip archive | `ignifyr-format-cda` | Community |
 | File System | JSON, NDJSON | `ignifyr-format-json` | Enterprise |
-| Inline (data within the job: `InlineSource`) | CSV, TSV; JSON, NDJSON with `ignifyr-format-json` — read as a file of the same type | `ignifyr-connector-file` | Community |
+| Inline (data within the job: `InlineSource`) | CSV, TSV, one CDA document; JSON, NDJSON with `ignifyr-format-json` — read as a file of the same type | `ignifyr-connector-file` | Community |
 | RDBMS | PostgreSQL driver bundled; other JDBC drivers go on the deployment classpath | `ignifyr-connector-sql` | Community |
 | Apache Kafka | streaming or batch | `ignifyr-connector-kafka` | Enterprise |
 | FHIR Server | Repofyr, HAPI FHIR Server, Firely Server, etc. | `ignifyr-connector-fhir-server` | Enterprise |
@@ -217,7 +229,7 @@ Once the interactive CLI is up, the following commands are available:
 - `reload`: Reload the mapping definitions from their source into the mapping repository.
 - `run [<url>|<name>]`: Run the task(s). Without a parameter, all task of the loaded Mapping Job are run. A specific task can be indicated with its name or URL. (Alias: `execute`.)
 - `list`: Show jobs with at least one running mapping.
-- `list-plugins`: Show the installed extension modules and everything they contribute — connectors, sinks, file formats, terminology/identity services, CLI commands, schema inferrers, and the streaming/scheduling capabilities. The quickest way to tell which edition/plugins a given jar carries.
+- `list-plugins`: Show the installed extension modules and everything they contribute — connectors, sinks, file formats, terminology/identity services, CLI commands, schema inferrers, source discoverers, and the streaming/scheduling capabilities. The quickest way to tell which edition/plugins a given jar carries.
 - `stop`: Stop the execution of the Mapping Job (if any) or a specific Mapping Task associated with a job.
 - `exit`: Exit the program. (Alias: `quit`.)
 
@@ -322,10 +334,16 @@ spark = {
   checkpoint-dir = "checkpoint"
 }
 
-akka = {
+pekko = {
   daemonic = "on"
 }
 ```
+
+> [!IMPORTANT]
+> **Upgrading a configuration from 2.x.** Since 3.0 Ignifyr runs on [Apache Pekko](https://pekko.apache.org)
+> instead of Akka, so the `akka { }` block is now `pekko { }`, with the same content: for example
+> `akka.http.server.request-timeout` becomes `pekko.http.server.request-timeout`. The same goes for `-Dakka.*`
+> properties. Settings left under `akka` are ignored; Ignifyr logs a warning at startup when it finds any.
 
 > [!NOTE]
 > **How the `spark { }` block combines with plugin settings.** Some plugin modules need their own Spark
@@ -738,6 +756,158 @@ The json snippet above illustrates the structure of an example mapping job in st
 Similar to the batch mode, most of the fields are the same. The only differences are:
 - `asStream` field in the source settings
 - `path`  in the source binding of the mapping. `path` should be the name of the **folder** this time, and it is where Ignifyr will monitor the changes.
+
+##### HL7 CDA documents (C-CDA)
+
+The `cda` content type (module `ignifyr-format-cda`, part of the Community Edition) reads HL7 CDA R2 documents, such as
+C-CDA R2.1 CCDs, from the file system. Each document is **one row**: a mapping receives the whole `ClinicalDocument`
+and selects sections and entries with FHIRPath. The `path` of the source binding may be:
+
+- one document: `"path": "ccds/patient-1.xml"`
+- a folder: `"path": "ccds"` reads every `.xml` file directly in it (not its sub-folders; other files, and names
+  starting with `.` or `_`, are skipped)
+- a zip archive: `"path": "ccds.zip"` reads every `.xml` entry of the archive
+
+A batch job only: a `cda` source cannot be read as a stream. An `InlineSource` with `"contentType": "cda"` carries one
+document as its `content`.
+
+```json
+{
+  "id": "ccd-job",
+  "sourceSettings": {
+    "ccd": {
+      "jsonClass": "FileSystemSourceSettings",
+      "name": "ccd-files",
+      "sourceUri": "https://example.org/ccd",
+      "dataFolderPath": "data"
+    }
+  },
+  "sinkSettings": {
+    "jsonClass": "FileSystemSinkSettings",
+    "path": "out",
+    "contentType": "ndjson"
+  },
+  "mappings": [
+    {
+      "name": "ccd-procedures",
+      "mappingRef": "https://example.org/fhir/mappings/ccd-procedures",
+      "sourceBinding": {
+        "ccd": {
+          "jsonClass": "FileSystemSource",
+          "path": "ccds",
+          "contentType": "cda",
+          "options": { "timeZone": "America/New_York" }
+        }
+      }
+    }
+  ]
+}
+```
+
+The one option is `timeZone`, an IANA zone such as `America/New_York` or an offset such as `+03:00`. It is used for a
+time of day that carries no offset of its own (FHIR requires one); a value's own offset always wins. Without the
+option, such a value is given as its date only. The reader needs no schema: the columns come from the documents, and
+the job above runs with an empty schema folder. Its mapping's `source` names HL7's CDA `ClinicalDocument` model
+(`http://hl7.org/cda/stds/core/StructureDefinition/ClinicalDocument`).
+
+**How the XML reads in FHIRPath.** Names are those of the XML (and of HL7's CDA logical models). Child elements are
+lists, in document order; attributes are strings, so compare with `negationInd = 'true'` and `value = '6.7'`.
+
+| In the document | In FHIRPath | Example |
+|---|---|---|
+| an attribute | a string property | `code.code`, `templateId.root`, `nullFlavor` |
+| an element's text | `xmlText` | `title.xmlText`, `name.given.xmlText` |
+| `xsi:type="IVL_TS"` | `xsiType` (prefix dropped) | `effectiveTime.where(xsiType = 'IVL_TS')` |
+| `sdtc:raceCode` | `sdtc` + name | `sdtcRaceCode.code` |
+| a section's narrative (`<text>`) | its elements, each with its whole text as `xmlText` | `text.table.tbody.tr.td.xmlText` |
+| `<reference value="#id">` | `_text`: the text of the narrative element with that `ID` | `text.reference._text` |
+| a TS value (`20141015103026-0500`) | `_fhirDateTime`: a FHIR date or dateTime, with the TS's own precision | `effectiveTime.low._fhirDateTime` → `2014-10-15T10:30:26-05:00` |
+| the source file | `_file` on the document | `_file` |
+
+Elements of other namespaces than CDA and SDTC are dropped, with a warning in the log.
+
+**Example expressions**, against HL7's example CCDs (the tests in `ignifyr-format-cda` run each of them). `S` stands
+for `component.structuredBody.component.section`; `%m`, `%p`, `%o` and `%i` for a medication, procedure, observation
+and immunization entry, as a template binds them with `{{#p}}` (see the mapping below):
+
+```text
+# the patient's name
+recordTarget.patientRole.patient.name.given.xmlText                       → "Isabella"
+recordTarget.patientRole.patient.birthTime._fhirDateTime                  → "1950-12-19"
+
+# a section by its template, then its allergy entries by theirs
+S.where(templateId.root = '2.16.840.1.113883.10.20.22.2.6.1').entry.act
+  .where(templateId.root = '2.16.840.1.113883.10.20.22.4.30')
+# the allergens of the allergy observations
+S.entry.act.entryRelationship.observation.where(templateId.root = '2.16.840.1.113883.10.20.22.4.7')
+  .participant.participantRole.playingEntity.code.displayName             → "Penicillin", "codeine"
+# a template of a given version (root and extension)
+S.where(templateId.exists(root = '2.16.840.1.113883.10.20.22.2.6.1' and extension = '2014-06-09'))
+# an entry template wherever it is
+descendants().where(templateId.root = '2.16.840.1.113883.10.20.22.4.16')
+
+# a medication's interval and its frequency, two effectiveTimes told apart by xsi:type
+%m.effectiveTime.where(xsiType = 'IVL_TS').low._fhirDateTime              → "2011-01-03"
+%m.effectiveTime.where(xsiType = 'PIVL_TS').period.value                  → "6" (unit "h")
+
+# a code and its translations, e.g. for the codings of one CodeableConcept
+(%p.code | %p.code.translation).code                                      → "6025007", "44970", "0DTJ4ZZ", "47.01"
+%p.code.translation.where(codeSystem = '2.16.840.1.113883.6.12').code     → "44970" (CPT)
+
+# the narrative text an entry points to
+%p.code.originalText.reference._text                                      → "Laparoscopic appendectomy"
+%o.text.reference._text                                                   → "120"
+
+# a missing value, a negated entry
+S.where(nullFlavor.empty())                                               the sections that have content
+%i.select(iif(negationInd = 'true', 'not-done', 'completed'))
+```
+
+The mapping `https://example.org/fhir/mappings/ccd-procedures` of the job above makes one Procedure per entry of the
+procedures section. `effectiveTime` is either a point in time (`value`) or an interval (`low`/`high`), so the template
+has both, each optional. Run on HL7's two CCDs, it gives a Procedure with `performedDateTime` `2012-05-12` and one with
+a `performedPeriod`:
+
+```json
+{
+  "id": "ccd-procedures",
+  "url": "https://example.org/fhir/mappings/ccd-procedures",
+  "name": "ccd-procedures",
+  "source": [{"alias": "ccd", "url": "http://hl7.org/cda/stds/core/StructureDefinition/ClinicalDocument"}],
+  "mapping": [{
+    "expression": {
+      "name": "procedures",
+      "language": "application/fhir-template+json",
+      "value": {
+        "{{#p}}": "{{component.structuredBody.component.section.where(templateId.root = '2.16.840.1.113883.10.20.22.2.7.1').entry.procedure}}",
+        "{{*}}": {
+          "resourceType": "Procedure",
+          "status": "completed",
+          "code": {
+            "coding": [{"code": "{{%p.code.code}}", "display": "{{%p.code.displayName}}"}],
+            "text": "{{? %p.code.originalText.reference._text}}"
+          },
+          "performedDateTime": "{{? %p.effectiveTime._fhirDateTime}}",
+          "performedPeriod": {
+            "start": "{{? %p.effectiveTime.low._fhirDateTime}}",
+            "end": "{{? %p.effectiveTime.high._fhirDateTime}}"
+          }
+        }
+      }
+    }
+  }]
+}
+```
+
+Things to know when mapping C-CDA:
+
+- Match a template on its `root`; add the `extension` only to require one version. HL7's examples carry the
+  `2014-06-09` (C-CDA 2.0) versions, not R2.1's `2015-08-01`.
+- Codes carry OIDs (`codeSystem = '2.16.840.1.113883.6.96'`); FHIR wants URIs (`http://snomed.info/sct`). Map them in
+  the mapping, for example with a concept map.
+- `_text` is empty when no element has the referenced `ID` or that element holds no text: HL7's own examples have
+  both. Fall back to `originalText.xmlText` or the code's `displayName`.
+- A narrative reference may point at a table cell or at a whole row: `_text` is all of its text.
 
 ##### SQL
 
@@ -1381,6 +1551,12 @@ Or both. This will delete the source files after processing/mapping and save the
 
 While `archiveMode` works on a file-based basis, `saveErroneousRecords` works for each record/row in the source data.
 
+The log of a failed record (the `ignifyr-mappings.log` file and, in the Enterprise Edition, the Kibana dashboards) holds
+only the beginning of its source row (2,000 characters), with the length of the whole row (`sourceLength`) and the key
+of the row (`sourceKey`, a hash of its content, the same for every failure of that row). The whole row is kept only in
+the erroneous-records folder, so turn `saveErroneousRecords` on if you need the complete rows of the failed records,
+e.g. when one row is a large document such as a C-CDA document.
+
 Please also note that, the `archiveMode` config is only applicable for the file system source type.
 
 #### Batching Strategy
@@ -1569,8 +1745,8 @@ Settings ② and ③ are engine-wide. They apply to every job the engine or serv
 here, because the engine caches the mapped results before writing them, and the cache is built at the
 mapping's full parallelism. Only the finished results are then coalesced into files. For Parquet, CSV and
 `partitionByResourceType` output, an earlier parallel pass (schema inference, or the per-type count)
-builds the cache. For plain NDJSON output, Spark's Adaptive Query Execution (AQE, on by default in
-Spark 3.5) does it. `FileSinkMappingParallelismTest` in `ignifyr-sink-file` pins this behaviour.
+builds the cache. For plain NDJSON output, Spark's Adaptive Query Execution (AQE, on by default since
+Spark 3.2) does it. `FileSinkMappingParallelismTest` in `ignifyr-sink-file` pins this behaviour.
 
 > [!WARNING]
 > If you set `spark.sql.adaptive.enabled = false` in the `spark { }` block, an **NDJSON** file sink with
