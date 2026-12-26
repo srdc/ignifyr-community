@@ -182,8 +182,9 @@ class FhirMappingJobFormatterTest extends AnyFlatSpec with Matchers {
       mappings = Seq(task("a"))
     )
     roundTrip(job).sinkSettings.validateResources shouldBe true
-    roundTrip(job.copy(sinkSettings = FileSystemSinkSettings("./out", SinkContentTypes.NDJSON))).sinkSettings
-      .validateResources shouldBe false
+    roundTrip(
+      job.copy(sinkSettings = FileSystemSinkSettings("./out", SinkContentTypes.NDJSON))
+    ).sinkSettings.validateResources shouldBe false
     // A job file written before the option existed
     val file = Files.createTempFile("ignifyr-job", ".json")
     Files.writeString(

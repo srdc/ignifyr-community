@@ -82,8 +82,14 @@ class FileSourceDiscovererTest extends AnyFlatSpec with Matchers with BeforeAndA
       "visits.parquet"
     )
     discovery.tables.map(_.kind).distinct shouldBe Seq("file")
-    table(discovery, "labs/results.tsv").binding shouldBe FileSystemSource(path = "labs/results.tsv", contentType = "tsv")
-    table(discovery, "visits.parquet").binding shouldBe FileSystemSource(path = "visits.parquet", contentType = "parquet")
+    table(discovery, "labs/results.tsv").binding shouldBe FileSystemSource(
+      path = "labs/results.tsv",
+      contentType = "tsv"
+    )
+    table(discovery, "visits.parquet").binding shouldBe FileSystemSource(
+      path = "visits.parquet",
+      contentType = "parquet"
+    )
     discovery.tables.flatMap(t => t.primaryKey ++ t.foreignKeys.map(_.toTable)) shouldBe empty
   }
 
@@ -108,7 +114,10 @@ class FileSourceDiscovererTest extends AnyFlatSpec with Matchers with BeforeAndA
     val discovery = discover()
     table(discovery, "labs/results.tsv").columns.map(c => (c.name, c.`type`)) shouldBe
       Seq("visit_id" -> "integer", "code" -> "string", "value" -> "decimal")
-    table(discovery, "header-only.csv").columns.map(c => (c.name, c.`type`)) shouldBe Seq("a" -> "string", "b" -> "string")
+    table(discovery, "header-only.csv").columns.map(c => (c.name, c.`type`)) shouldBe Seq(
+      "a" -> "string",
+      "b" -> "string"
+    )
   }
 
   it should "take a Parquet file's columns and types from its own schema" in {
